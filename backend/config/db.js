@@ -57,8 +57,37 @@ function isDbConnected() {
     return isConnected && mongoose.connection.readyState === 1;
 }
 
+/**
+ * In-memory fallback is permitted only outside production (development/test).
+ */
+function isFallbackAllowed() {
+    const env = process.env.NODE_ENV || 'development';
+    return env === 'development' || env === 'test';
+}
+
+/**
+ * Ensures either MongoDB is connected or development fallback is allowed.
+ * In production with MongoDB disconnected, responds with HTTP 503 and returns null.
+ * @returns {'db' | 'fallback' | null}
+ */
+function requireDbOrFallback(res) {
+    if (isDbConnected()) {
+        return 'db';
+    }
+    if (isFallbackAllowed()) {
+        return 'fallback';
+    }
+    res.status(503).json({
+        success: false,
+        message: 'Service temporarily unavailable. Database connection is required in production.'
+    });
+    return null;
+}
+
 module.exports = {
     connectDB,
     isDbConnected,
+    isFallbackAllowed,
+    requireDbOrFallback,
     mongoose
 };

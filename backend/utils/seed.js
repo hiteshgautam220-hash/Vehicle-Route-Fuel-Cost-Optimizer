@@ -10,39 +10,50 @@ const User = require('../models/User');
 const FuelRate = require('../models/FuelRate');
 const { DEFAULT_CITY_RATES } = require('../controllers/fuelRateController');
 
-const SEED_USERS = [
-    {
-        name: 'Vikram Kumar (CNG Driver)',
-        email: 'driver@routewise.in',
-        password: 'password123',
-        role: 'user',
-        fuelPreference: 'cng',
-        vehicleMileage: 25
-    },
-    {
-        name: 'Ananya Sharma (Fleet Manager)',
-        email: 'fleet@routewise.in',
-        password: 'password123',
-        role: 'fleet_manager',
-        fuelPreference: 'diesel',
-        vehicleMileage: 20
-    },
-    {
-        name: 'System Admin',
-        email: 'admin@routewise.in',
-        password: 'adminpassword123',
-        role: 'admin',
-        fuelPreference: 'petrol',
-        vehicleMileage: 18
-    }
-];
+function getSeedUsers() {
+    return [
+        {
+            name: 'Vikram Kumar (CNG Driver)',
+            email: 'driver@routewise.in',
+            password: process.env.SEED_DRIVER_PASSWORD,
+            role: 'user',
+            fuelPreference: 'cng',
+            vehicleMileage: 25
+        },
+        {
+            name: 'Ananya Sharma (Fleet Manager)',
+            email: 'fleet@routewise.in',
+            password: process.env.SEED_FLEET_PASSWORD,
+            role: 'fleet_manager',
+            fuelPreference: 'diesel',
+            vehicleMileage: 20
+        },
+        {
+            name: 'System Admin',
+            email: 'admin@routewise.in',
+            password: process.env.SEED_ADMIN_PASSWORD,
+            role: 'admin',
+            fuelPreference: 'petrol',
+            vehicleMileage: 18
+        }
+    ];
+}
 
 async function seedDatabase(log = true) {
     try {
+        if (process.env.NODE_ENV === 'production') {
+            if (log) console.log('[Seed] Skipping user seeding in production.');
+            return;
+        }
+
         if (log) console.log('[Seed] Checking database seeding...');
 
-        // 1. Seed Users
-        for (const u of SEED_USERS) {
+        // 1. Seed Users (development-only, skipped if password env var is missing)
+        for (const u of getSeedUsers()) {
+            if (!u.password) {
+                if (log) console.log(`[Seed] Skipping ${u.email} (no password env var set).`);
+                continue;
+            }
             const exists = await User.findOne({ email: u.email });
             if (!exists) {
                 await User.create(u);

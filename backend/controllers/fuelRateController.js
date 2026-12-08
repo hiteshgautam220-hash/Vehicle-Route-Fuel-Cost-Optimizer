@@ -4,7 +4,7 @@
  */
 
 const FuelRate = require('../models/FuelRate');
-const { isDbConnected } = require('../config/db');
+const { requireDbOrFallback } = require('../config/db');
 
 // Default reference city rates
 const DEFAULT_CITY_RATES = [
@@ -30,10 +30,13 @@ const DEFAULT_CITY_RATES = [
 // @access  Public
 async function getFuelRates(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const search = req.query.search ? req.query.search.toLowerCase().trim() : '';
 
         let rates;
-        if (isDbConnected()) {
+        if (mode === 'db') {
             const query = search ? {
                 $or: [
                     { city: { $regex: search, $options: 'i' } },
@@ -71,9 +74,12 @@ async function getFuelRates(req, res, next) {
 // @access  Public
 async function getCityRate(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const cityName = req.params.city.toLowerCase().trim();
 
-        if (isDbConnected()) {
+        if (mode === 'db') {
             const rate = await FuelRate.findOne({
                 city: { $regex: new RegExp(`^${cityName}$`, 'i') }
             });
@@ -102,6 +108,9 @@ async function getCityRate(req, res, next) {
 // @access  Private (Protected / Admin)
 async function updateFuelRate(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const { city, state, petrol, diesel, cng, trend } = req.body;
 
         if (!city || !state || !petrol || !diesel || !cng) {
@@ -111,7 +120,7 @@ async function updateFuelRate(req, res, next) {
             });
         }
 
-        if (!isDbConnected()) {
+        if (mode === 'fallback') {
             return res.status(200).json({
                 success: true,
                 message: 'Rate updated (in-memory mode).',

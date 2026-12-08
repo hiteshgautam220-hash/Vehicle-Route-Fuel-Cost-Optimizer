@@ -35,12 +35,18 @@ async function startServer() {
     // 2. Connect to MongoDB in the background without blocking server startup
     connectDB()
         .then(async () => {
-            if (isDbConnected()) {
+            if (isDbConnected() && process.env.NODE_ENV !== 'production') {
                 await seedDatabase(false);
+            } else if (!isDbConnected() && process.env.NODE_ENV === 'production') {
+                console.error('[MongoDB Error] Database connection failed in production. Requests requiring DB will return 503.');
             }
         })
         .catch((err) => {
-            console.warn('[MongoDB Notice] Running in resilient fallback mode:', err.message);
+            if (process.env.NODE_ENV === 'production') {
+                console.error('[MongoDB Error] Database connection error in production:', err.message);
+            } else {
+                console.warn('[MongoDB Notice] Running in development fallback mode:', err.message);
+            }
         });
 
     // Handle Unhandled Promise Rejections

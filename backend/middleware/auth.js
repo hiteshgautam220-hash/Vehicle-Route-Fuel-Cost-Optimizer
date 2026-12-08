@@ -6,9 +6,12 @@
 
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const { isDbConnected } = require('../config/db');
+const { isDbConnected, isFallbackAllowed } = require('../config/db');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'routewise_secure_academic_jwt_secret_key_2026';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+    throw new Error('JWT_SECRET must be set and at least 32 characters long.');
+}
 
 // Helper to get fallback memory user
 function getFallbackUser(id) {
@@ -30,8 +33,6 @@ async function protect(req, res, next) {
     // Check Authorization header for Bearer token
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
         token = req.headers.authorization.split(' ')[1];
-    } else if (req.cookies && req.cookies.token) {
-        token = req.cookies.token;
     }
 
     if (!token) {
@@ -47,8 +48,13 @@ async function protect(req, res, next) {
         let user = null;
         if (isDbConnected()) {
             user = await User.findById(decoded.id);
-        } else {
+        } else if (isFallbackAllowed()) {
             user = getFallbackUser(decoded.id);
+        } else {
+            return res.status(503).json({
+                success: false,
+                message: 'Service temporarily unavailable. Database connection is required in production.'
+            });
         }
 
         if (!user) {
@@ -83,8 +89,6 @@ async function optionalAuth(req, res, next) {
 
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
         token = req.headers.authorization.split(' ')[1];
-    } else if (req.cookies && req.cookies.token) {
-        token = req.cookies.token;
     }
 
     if (!token) {
@@ -97,7 +101,7 @@ async function optionalAuth(req, res, next) {
         let user = null;
         if (isDbConnected()) {
             user = await User.findById(decoded.id);
-        } else {
+        } else if (isFallbackAllowed()) {
             user = getFallbackUser(decoded.id);
         }
         req.user = user || null;

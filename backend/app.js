@@ -8,7 +8,7 @@ const express = require('express');
 const path = require('path');
 const cors = require('cors');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
-const { isDbConnected } = require('./config/db');
+const { isDbConnected, isFallbackAllowed } = require('./config/db');
 
 // Route handlers
 const authRoutes = require('./routes/authRoutes');
@@ -51,7 +51,9 @@ app.get('/api/health', (req, res) => {
         database: {
             connected: isDbConnected(),
             provider: 'MongoDB via Mongoose',
-            status: isDbConnected() ? 'Online' : 'Fallback (In-Memory / Degraded)'
+            status: isDbConnected()
+                ? 'Online'
+                : (isFallbackAllowed() ? 'Fallback (In-Memory / Development)' : 'Disconnected (Required in Production)')
         },
         syllabusTopics: [
             'Asynchronous JavaScript (Promises, Async/Await)',

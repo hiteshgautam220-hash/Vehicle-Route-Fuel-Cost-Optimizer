@@ -6,8 +6,17 @@
  */
 
 const path = require('path');
+const fs = require('fs');
+const { execFileSync } = require('child_process');
 const dotenv = require('dotenv');
 dotenv.config({ path: path.join(__dirname, '..', '.env') });
+
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    process.env.JWT_SECRET = 'test_only_ephemeral_jwt_secret_minimum_32_characters_long';
+}
+if (!process.env.NODE_ENV) {
+    process.env.NODE_ENV = 'development';
+}
 
 const request = require('supertest');
 const app = require('../app');
@@ -45,12 +54,20 @@ async function runTests() {
     const testUser = {
         name: 'Test Student',
         email: `student_${randomSuffix}@routewise.test`,
-        password: 'password123',
+        password: 'RouteWiseTest#2026',
         fuelPreference: 'cng',
         vehicleMileage: 26
     };
+    const otherUser = {
+        name: 'Other Student',
+        email: `other_${randomSuffix}@routewise.test`,
+        password: 'OtherUserTest#2026',
+        fuelPreference: 'petrol',
+        vehicleMileage: 16
+    };
 
     let authToken = null;
+    let otherAuthToken = null;
     let createdTripId = null;
 
     try {
@@ -144,9 +161,22 @@ async function runTests() {
         const shortPwRes = await request(app).post('/api/auth/register').send({
             name: testUser.name,
             email: testUser.email,
-            password: '123'
+            password: 'short1234'
         });
-        assert(shortPwRes.status === 400, 'POST /api/auth/register rejects password shorter than 6 chars');
+        assert(shortPwRes.status === 400, 'POST /api/auth/register rejects password shorter than 10 chars');
+
+        const commonPwRes = await request(app).post('/api/auth/register').send({
+            name: testUser.name,
+            email: testUser.email,
+            password: 'password123'
+        });
+        assert(commonPwRes.status === 400, 'POST /api/auth/register rejects common password');
+
+        const demoLoginRes = await request(app).post('/api/auth/login').send({
+            email: 'driver@routewise.in',
+            password: 'password123'
+        });
+        assert(demoLoginRes.status === 401, 'POST /api/auth/login rejects removed hardcoded demo user');
 
         const registerRes = await request(app).post('/api/auth/register').send(testUser);
         assert(registerRes.status === 201, 'POST /api/auth/register registers user with 201 Created');
@@ -154,14 +184,26 @@ async function runTests() {
         assert(registerRes.body.user.password === undefined, 'Password hash is NEVER exposed in API response');
         authToken = registerRes.body.token;
 
+        const otherRegisterRes = await request(app).post('/api/auth/register').send(otherUser);
+        assert(otherRegisterRes.status === 201, 'Second test user registers with 201 Created');
+        otherAuthToken = otherRegisterRes.body.token;
+
         const dupRes = await request(app).post('/api/auth/register').send(testUser);
         assert(dupRes.status === 409, 'POST /api/auth/register rejects duplicate email with 409 Conflict');
 
+        const unknownEmailRes = await request(app).post('/api/auth/login').send({
+            email: `nonexistent_${randomSuffix}@routewise.test`,
+            password: 'SomePassword#2026'
+        });
         const wrongPwRes = await request(app).post('/api/auth/login').send({
             email: testUser.email,
-            password: 'wrongpassword'
+            password: 'wrongpassword123'
         });
         assert(wrongPwRes.status === 401, 'POST /api/auth/login rejects incorrect password with 401');
+        assert(
+            unknownEmailRes.status === 401 && unknownEmailRes.body.message === wrongPwRes.body.message,
+            'POST /api/auth/login returns identical message for unknown email and wrong password'
+        );
 
         const loginRes = await request(app).post('/api/auth/login').send({
             email: testUser.email,
@@ -225,6 +267,46 @@ async function runTests() {
             .send({ notes: 'Updated notes from test suite' });
         assert(updateTripRes.status === 200, `PUT /api/trips/${createdTripId} updates trip notes with 200 OK`);
 
+        // Cross-user ownership enforcement in fallback mode (A3)
+        const crossGetRes = await request(app)
+            .get(`/api/trips/${createdTripId}`)
+            .set('Authorization', `Bearer ${otherAuthToken}`);
+        assert(crossGetRes.status === 403, 'Cross-user GET /api/trips/:id returns 403 Forbidden');
+
+        const crossPutRes = await request(app)
+            .put(`/api/trips/${createdTripId}`)
+            .set('Authorization', `Bearer ${otherAuthToken}`)
+            .send({ title: 'Hijacked Title', notes: 'Should not update' });
+        assert(crossPutRes.status === 403, 'Cross-user PUT /api/trips/:id returns 403 Forbidden');
+
+        const crossDeleteRes = await request(app)
+            .delete(`/api/trips/${createdTripId}`)
+            .set('Authorization', `Bearer ${otherAuthToken}`);
+        assert(crossDeleteRes.status === 403, 'Cross-user DELETE /api/trips/:id returns 403 Forbidden');
+
+        const tripsUploadDir = path.join(__dirname, '..', 'uploads', 'trips');
+        const beforeUploads = new Set(fs.existsSync(tripsUploadDir) ? fs.readdirSync(tripsUploadDir) : []);
+        const crossAttachRes = await request(app)
+            .post(`/api/trips/${createdTripId}/attachment`)
+            .set('Authorization', `Bearer ${otherAuthToken}`)
+            .attach('attachment', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), 'test-receipt.png');
+        assert(crossAttachRes.status === 403, 'Cross-user POST /api/trips/:id/attachment returns 403 Forbidden');
+        if (fs.existsSync(tripsUploadDir)) {
+            for (const f of fs.readdirSync(tripsUploadDir)) {
+                if (!beforeUploads.has(f)) {
+                    fs.unlinkSync(path.join(tripsUploadDir, f));
+                }
+            }
+        }
+
+        const verifyUnchangedRes = await request(app)
+            .get(`/api/trips/${createdTripId}`)
+            .set('Authorization', `Bearer ${authToken}`);
+        assert(
+            verifyUnchangedRes.status === 200 && verifyUnchangedRes.body.trip.title === 'Delhi to Jaipur Golden Triangle',
+            'Owner trip remained unchanged after cross-user edit/delete attempts'
+        );
+
         const deleteTripRes = await request(app)
             .delete(`/api/trips/${createdTripId}`)
             .set('Authorization', `Bearer ${authToken}`);
@@ -256,6 +338,64 @@ async function runTests() {
         const notFoundRes = await request(app).get('/api/non-existent-endpoint-xyz');
         assert(notFoundRes.status === 404, 'GET /api/non-existent-endpoint-xyz returns 404');
         assert(notFoundRes.body.success === false, '404 returns uniform { success: false, message } JSON error');
+
+        // ----------------------------------------------------
+        // 10. Step 2 Security: Production 503 & JWT Secret Startup Check
+        // ----------------------------------------------------
+        console.log(`\n${yellow}10. Production DB-Required (503) & JWT_SECRET Startup Checks:${reset}`);
+        const prevNodeEnv = process.env.NODE_ENV;
+        process.env.NODE_ENV = 'production';
+        try {
+            const prodHealthRes = await request(app).get('/api/health');
+            assert(
+                prodHealthRes.status === 200 && prodHealthRes.body.database.status.includes('Required in Production'),
+                'GET /api/health reports production DB requirement when disconnected'
+            );
+
+            const prodTripsRes = await request(app)
+                .get('/api/trips')
+                .set('Authorization', `Bearer ${authToken}`);
+            assert(prodTripsRes.status === 503, 'GET /api/trips returns 503 when MongoDB disconnected in production');
+
+            const prodLoginRes = await request(app)
+                .post('/api/auth/login')
+                .send({ email: testUser.email, password: testUser.password });
+            assert(prodLoginRes.status === 503, 'POST /api/auth/login returns 503 when MongoDB disconnected in production');
+
+            const prodRegisterRes = await request(app)
+                .post('/api/auth/register')
+                .send(testUser);
+            assert(prodRegisterRes.status === 503, 'POST /api/auth/register returns 503 when MongoDB disconnected in production');
+
+            const prodRatesRes = await request(app).get('/api/fuel-rates');
+            assert(prodRatesRes.status === 503, 'GET /api/fuel-rates returns 503 when MongoDB disconnected in production');
+
+            const prodFeedbackRes = await request(app)
+                .post('/api/feedback')
+                .send({
+                    name: 'Prod Test',
+                    email: 'prod@example.com',
+                    topic: 'Bug',
+                    subject: 'DB down test',
+                    message: 'Should return 503 in production'
+                });
+            assert(prodFeedbackRes.status === 503, 'POST /api/feedback returns 503 when MongoDB disconnected in production');
+        } finally {
+            process.env.NODE_ENV = prevNodeEnv;
+        }
+
+        let jwtStartupFailed = false;
+        try {
+            execFileSync(
+                process.execPath,
+                ['-e', "delete process.env.JWT_SECRET; require('./backend/middleware/auth');"],
+                { cwd: path.join(__dirname, '..', '..'), stdio: 'pipe' }
+            );
+        } catch (err) {
+            const stderr = err.stderr ? err.stderr.toString() : '';
+            jwtStartupFailed = stderr.includes('JWT_SECRET must be set');
+        }
+        assert(jwtStartupFailed, 'Server auth middleware refuses to start without a strong JWT_SECRET');
 
     } catch (err) {
         console.error(`${red}[Test Runner Exception]${reset}`, err);

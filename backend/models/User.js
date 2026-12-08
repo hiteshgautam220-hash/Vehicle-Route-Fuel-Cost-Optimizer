@@ -28,7 +28,8 @@ const userSchema = new mongoose.Schema({
     password: {
         type: String,
         required: [true, 'Password is required'],
-        minlength: [6, 'Password must be at least 6 characters long'],
+        minlength: [10, 'Password must be at least 10 characters long'],
+        maxlength: [128, 'Password cannot exceed 128 characters'],
         select: false // Do not include in queries by default for security
     },
     role: {

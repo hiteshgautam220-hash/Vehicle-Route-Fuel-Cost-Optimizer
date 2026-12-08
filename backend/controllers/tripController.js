@@ -6,16 +6,24 @@
 
 const Trip = require('../models/Trip');
 const appEvents = require('../utils/appEvents');
-const { isDbConnected } = require('../config/db');
+const { requireDbOrFallback } = require('../config/db');
 
-// In-memory fallback cache when database is disconnected
+// In-memory fallback cache when database is disconnected in development/test
 const memoryTripsFallback = [];
+
+function hasTripAccess(trip, user) {
+    const ownerId = trip.user && trip.user._id ? trip.user._id : trip.user;
+    return String(ownerId) === String(user._id) || user.role === 'admin';
+}
 
 // @desc    Create and save a new trip
 // @route   POST /api/trips
 // @access  Private (Protected)
 async function createTrip(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const {
             title,
             origin,
@@ -61,12 +69,12 @@ async function createTrip(req, res, next) {
         };
 
         let savedTrip;
-        if (isDbConnected()) {
+        if (mode === 'db') {
             savedTrip = await Trip.create(tripData);
         } else {
             // Memory fallback with mock ID
             savedTrip = {
-                _id: 'mem_' + Date.now(),
+                _id: 'mem_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
                 ...tripData,
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString()
@@ -98,12 +106,15 @@ async function createTrip(req, res, next) {
 // @access  Private (Protected)
 async function getTrips(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const page = parseInt(req.query.page, 10) || 1;
         const limit = parseInt(req.query.limit, 10) || 20;
         const skip = (page - 1) * limit;
         const search = req.query.q ? req.query.q.trim() : '';
 
-        if (!isDbConnected()) {
+        if (mode === 'fallback') {
             const userTrips = memoryTripsFallback.filter(t => String(t.user) === String(req.user._id));
             return res.status(200).json({
                 success: true,
@@ -149,10 +160,19 @@ async function getTrips(req, res, next) {
 // @access  Private (Protected)
 async function getTripById(req, res, next) {
     try {
-        if (!isDbConnected()) {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
+        if (mode === 'fallback') {
             const trip = memoryTripsFallback.find(t => String(t._id) === req.params.id);
-            if (!trip || String(trip.user) !== String(req.user._id)) {
+            if (!trip) {
                 return res.status(404).json({ success: false, message: 'Trip not found.' });
+            }
+            if (!hasTripAccess(trip, req.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'Forbidden: You do not have permission to view this trip.'
+                });
             }
             return res.status(200).json({ success: true, trip });
         }
@@ -167,7 +187,7 @@ async function getTripById(req, res, next) {
         }
 
         // Authorization check: User can only view their own trips (unless admin)
-        if (String(trip.user._id) !== String(req.user._id) && req.user.role !== 'admin') {
+        if (!hasTripAccess(trip, req.user)) {
             return res.status(403).json({
                 success: false,
                 message: 'Forbidden: You do not have permission to view this trip.'
@@ -188,14 +208,30 @@ async function getTripById(req, res, next) {
 // @access  Private (Protected)
 async function updateTrip(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const { title, notes, fuelEfficiency, fuelPrice } = req.body;
 
-        if (!isDbConnected()) {
+        if (mode === 'fallback') {
             const index = memoryTripsFallback.findIndex(t => String(t._id) === req.params.id);
             if (index === -1) return res.status(404).json({ success: false, message: 'Trip not found.' });
-            if (title) memoryTripsFallback[index].title = title;
-            if (notes !== undefined) memoryTripsFallback[index].notes = notes;
-            return res.status(200).json({ success: true, trip: memoryTripsFallback[index] });
+
+            const existingTrip = memoryTripsFallback[index];
+            if (!hasTripAccess(existingTrip, req.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'Forbidden: You do not have permission to modify this trip.'
+                });
+            }
+
+            if (title) existingTrip.title = title.trim();
+            if (notes !== undefined) existingTrip.notes = typeof notes === 'string' ? notes.trim() : notes;
+            if (fuelEfficiency) existingTrip.fuelEfficiency = parseFloat(fuelEfficiency);
+            if (fuelPrice) existingTrip.fuelPrice = parseFloat(fuelPrice);
+            existingTrip.updatedAt = new Date().toISOString();
+
+            return res.status(200).json({ success: true, message: 'Trip updated successfully!', trip: existingTrip });
         }
 
         let trip = await Trip.findById(req.params.id);
@@ -208,7 +244,7 @@ async function updateTrip(req, res, next) {
         }
 
         // Authorization check
-        if (String(trip.user) !== String(req.user._id) && req.user.role !== 'admin') {
+        if (!hasTripAccess(trip, req.user)) {
             return res.status(403).json({
                 success: false,
                 message: 'Forbidden: You do not have permission to modify this trip.'
@@ -241,11 +277,23 @@ async function updateTrip(req, res, next) {
 // @access  Private (Protected)
 async function deleteTrip(req, res, next) {
     try {
-        if (!isDbConnected()) {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
+        if (mode === 'fallback') {
             const idx = memoryTripsFallback.findIndex(t => String(t._id) === req.params.id);
             if (idx === -1) return res.status(404).json({ success: false, message: 'Trip not found.' });
+
+            const existingTrip = memoryTripsFallback[idx];
+            if (!hasTripAccess(existingTrip, req.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'Forbidden: You do not have permission to delete this trip.'
+                });
+            }
+
             memoryTripsFallback.splice(idx, 1);
-            return res.status(200).json({ success: true, message: 'Trip deleted successfully.' });
+            return res.status(200).json({ success: true, message: `Trip "${existingTrip.title}" deleted successfully.` });
         }
 
         const trip = await Trip.findById(req.params.id);
@@ -258,7 +306,7 @@ async function deleteTrip(req, res, next) {
         }
 
         // Authorization check
-        if (String(trip.user) !== String(req.user._id) && req.user.role !== 'admin') {
+        if (!hasTripAccess(trip, req.user)) {
             return res.status(403).json({
                 success: false,
                 message: 'Forbidden: You do not have permission to delete this trip.'
@@ -281,6 +329,9 @@ async function deleteTrip(req, res, next) {
 // @access  Private (Protected)
 async function uploadTripAttachment(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         if (!req.file) {
             return res.status(400).json({
                 success: false,
@@ -290,11 +341,23 @@ async function uploadTripAttachment(req, res, next) {
 
         const attachmentUrl = `/uploads/trips/${req.file.filename}`;
 
-        if (!isDbConnected()) {
+        if (mode === 'fallback') {
+            const trip = memoryTripsFallback.find(t => String(t._id) === req.params.id);
+            if (!trip) {
+                return res.status(404).json({ success: false, message: 'Trip not found.' });
+            }
+            if (!hasTripAccess(trip, req.user)) {
+                return res.status(403).json({ success: false, message: 'Forbidden.' });
+            }
+
+            trip.attachment = attachmentUrl;
+            trip.updatedAt = new Date().toISOString();
+
             return res.status(200).json({
                 success: true,
-                message: 'Attachment uploaded successfully.',
-                attachment: attachmentUrl
+                message: 'Trip attachment uploaded successfully!',
+                attachment: attachmentUrl,
+                trip
             });
         }
 
@@ -303,7 +366,7 @@ async function uploadTripAttachment(req, res, next) {
             return res.status(404).json({ success: false, message: 'Trip not found.' });
         }
 
-        if (String(trip.user) !== String(req.user._id) && req.user.role !== 'admin') {
+        if (!hasTripAccess(trip, req.user)) {
             return res.status(403).json({ success: false, message: 'Forbidden.' });
         }
 

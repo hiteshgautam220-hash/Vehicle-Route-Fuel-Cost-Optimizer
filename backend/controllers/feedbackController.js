@@ -5,7 +5,7 @@
 
 const Feedback = require('../models/Feedback');
 const appEvents = require('../utils/appEvents');
-const { isDbConnected } = require('../config/db');
+const { requireDbOrFallback } = require('../config/db');
 
 const memoryFeedbackFallback = [];
 
@@ -14,6 +14,9 @@ const memoryFeedbackFallback = [];
 // @access  Public (optional auth attaches user ID)
 async function submitFeedback(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const { name, email, topic, subject, message } = req.body;
 
         if (!name || !email || !topic || !subject || !message) {
@@ -33,7 +36,7 @@ async function submitFeedback(req, res, next) {
         };
 
         let savedRecord;
-        if (isDbConnected()) {
+        if (mode === 'db') {
             savedRecord = await Feedback.create(feedbackData);
         } else {
             savedRecord = {
@@ -68,7 +71,10 @@ async function submitFeedback(req, res, next) {
 // @access  Private (Admin / Fleet Manager)
 async function getFeedback(req, res, next) {
     try {
-        if (!isDbConnected()) {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
+        if (mode === 'fallback') {
             return res.status(200).json({
                 success: true,
                 count: memoryFeedbackFallback.length,

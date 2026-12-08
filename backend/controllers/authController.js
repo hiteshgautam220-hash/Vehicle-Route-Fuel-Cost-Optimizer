@@ -11,33 +11,24 @@ const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const appEvents = require('../utils/appEvents');
 const { JWT_SECRET } = require('../middleware/auth');
-const { isDbConnected } = require('../config/db');
+const { requireDbOrFallback } = require('../config/db');
 
-// In-memory user registry for fallback when database is disconnected
-const memoryUsers = [
-    {
-        _id: 'seed_user_driver_1',
-        name: 'Vikram Kumar (CNG Driver)',
-        email: 'driver@routewise.in',
-        passwordHash: bcrypt.hashSync('password123', 10),
-        role: 'user',
-        fuelPreference: 'cng',
-        vehicleMileage: 25,
-        avatar: null,
-        createdAt: new Date().toISOString()
-    },
-    {
-        _id: 'seed_user_fleet_2',
-        name: 'Ananya Sharma (Fleet Manager)',
-        email: 'fleet@routewise.in',
-        passwordHash: bcrypt.hashSync('password123', 10),
-        role: 'fleet_manager',
-        fuelPreference: 'diesel',
-        vehicleMileage: 20,
-        avatar: null,
-        createdAt: new Date().toISOString()
-    }
-];
+// Development-only in-memory user registry (never pre-seeded with hardcoded credentials)
+const memoryUsers = [];
+
+const COMMON_PASSWORDS = new Set([
+    'password123',
+    'password1234',
+    '1234567890',
+    '123456789012',
+    'qwerty12345',
+    'admin12345',
+    'adminpassword123',
+    'routewise123',
+    'letmein1234',
+    'welcome1234',
+    'iloveyou123'
+]);
 
 function getMemoryUsers() {
     return memoryUsers;
@@ -79,6 +70,9 @@ function sendTokenResponse(user, statusCode, res, message = 'Success') {
 // @access  Public
 async function register(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const { name, email, password, fuelPreference, vehicleMileage } = req.body;
 
         if (!name || !email || !password) {
@@ -88,16 +82,23 @@ async function register(req, res, next) {
             });
         }
 
-        if (password.length < 6) {
+        if (typeof password !== 'string' || password.length < 10 || password.length > 128) {
             return res.status(400).json({
                 success: false,
-                message: 'Password must be at least 6 characters long.'
+                message: 'Password must be between 10 and 128 characters long.'
+            });
+        }
+
+        if (COMMON_PASSWORDS.has(password.toLowerCase())) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please choose a stronger password that is not commonly used.'
             });
         }
 
         const cleanEmail = email.toLowerCase().trim();
 
-        if (isDbConnected()) {
+        if (mode === 'db') {
             const existingUser = await User.findOne({ email: cleanEmail });
             if (existingUser) {
                 return res.status(409).json({
@@ -123,7 +124,7 @@ async function register(req, res, next) {
             return sendTokenResponse(user, 201, res, 'Account created successfully!');
         }
 
-        // Memory fallback mode
+        // Memory fallback mode (development/test only)
         const existingMemUser = memoryUsers.find(u => u.email === cleanEmail);
         if (existingMemUser) {
             return res.status(409).json({
@@ -165,6 +166,9 @@ async function register(req, res, next) {
 // @access  Public
 async function login(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const { email, password } = req.body;
 
         if (!email || !password) {
@@ -176,12 +180,12 @@ async function login(req, res, next) {
 
         const cleanEmail = email.toLowerCase().trim();
 
-        if (isDbConnected()) {
+        if (mode === 'db') {
             const user = await User.findOne({ email: cleanEmail }).select('+password');
             if (!user) {
                 return res.status(401).json({
                     success: false,
-                    message: 'Invalid credentials. User with this email does not exist.'
+                    message: 'Invalid email or password.'
                 });
             }
 
@@ -189,7 +193,7 @@ async function login(req, res, next) {
             if (!isMatch) {
                 return res.status(401).json({
                     success: false,
-                    message: 'Invalid credentials. Password does not match.'
+                    message: 'Invalid email or password.'
                 });
             }
 
@@ -197,12 +201,12 @@ async function login(req, res, next) {
             return sendTokenResponse(user, 200, res, `Welcome back, ${user.name}!`);
         }
 
-        // Memory fallback mode
+        // Memory fallback mode (development/test only)
         const memUser = memoryUsers.find(u => u.email === cleanEmail);
         if (!memUser) {
             return res.status(401).json({
                 success: false,
-                message: 'Invalid credentials. User with this email does not exist.'
+                message: 'Invalid email or password.'
             });
         }
 
@@ -210,7 +214,7 @@ async function login(req, res, next) {
         if (!isMatch) {
             return res.status(401).json({
                 success: false,
-                message: 'Invalid credentials. Password does not match.'
+                message: 'Invalid email or password.'
             });
         }
 
@@ -240,9 +244,12 @@ async function getMe(req, res, next) {
 // @access  Private (Protected)
 async function updateProfile(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         const { name, fuelPreference, vehicleMileage } = req.body;
 
-        if (isDbConnected()) {
+        if (mode === 'db') {
             const updates = {};
             if (name) updates.name = name.trim();
             if (fuelPreference) updates.fuelPreference = fuelPreference;
@@ -261,18 +268,22 @@ async function updateProfile(req, res, next) {
             });
         }
 
-        // Memory fallback mode
+        // Memory fallback mode (development/test only)
         const user = memoryUsers.find(u => String(u._id) === String(req.user._id));
-        if (user) {
-            if (name) user.name = name.trim();
-            if (fuelPreference) user.fuelPreference = fuelPreference;
-            if (vehicleMileage !== undefined) user.vehicleMileage = parseFloat(vehicleMileage);
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: 'User not found.'
+            });
         }
+        if (name) user.name = name.trim();
+        if (fuelPreference) user.fuelPreference = fuelPreference;
+        if (vehicleMileage !== undefined) user.vehicleMileage = parseFloat(vehicleMileage);
 
         res.status(200).json({
             success: true,
             message: 'Profile updated successfully',
-            user: user || req.user
+            user
         });
     } catch (err) {
         next(err);
@@ -284,6 +295,9 @@ async function updateProfile(req, res, next) {
 // @access  Private (Protected)
 async function uploadAvatar(req, res, next) {
     try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
         if (!req.file) {
             return res.status(400).json({
                 success: false,
@@ -293,7 +307,7 @@ async function uploadAvatar(req, res, next) {
 
         const avatarUrl = `/uploads/avatars/${req.file.filename}`;
 
-        if (isDbConnected()) {
+        if (mode === 'db') {
             const user = await User.findByIdAndUpdate(
                 req.user._id,
                 { avatar: avatarUrl },
@@ -309,13 +323,19 @@ async function uploadAvatar(req, res, next) {
         }
 
         const user = memoryUsers.find(u => String(u._id) === String(req.user._id));
-        if (user) user.avatar = avatarUrl;
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: 'User not found.'
+            });
+        }
+        user.avatar = avatarUrl;
 
         res.status(200).json({
             success: true,
             message: 'Avatar uploaded and updated successfully!',
             avatar: avatarUrl,
-            user: user || req.user
+            user
         });
     } catch (err) {
         next(err);
