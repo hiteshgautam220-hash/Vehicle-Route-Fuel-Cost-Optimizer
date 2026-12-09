@@ -7,6 +7,12 @@
 const Trip = require('../models/Trip');
 const appEvents = require('../utils/appEvents');
 const { requireDbOrFallback } = require('../config/db');
+const {
+    parsePagination,
+    parseBody,
+    createTripSchema,
+    updateTripSchema
+} = require('../utils/validation');
 
 // In-memory fallback cache when database is disconnected in development/test
 const memoryTripsFallback = [];
@@ -24,48 +30,31 @@ async function createTrip(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const {
-            title,
-            origin,
-            destination,
-            stops,
-            distanceKm,
-            durationMinutes,
-            fuelType,
-            fuelEfficiency,
-            fuelPrice,
-            totalCost,
-            fuelQuantity,
-            co2EmissionsKg,
-            comparison,
-            cityName,
-            notes
-        } = req.body;
-
-        if (!title || !origin || !destination || distanceKm === undefined || totalCost === undefined) {
+        const { data, errorMessage } = parseBody(createTripSchema, req.body);
+        if (errorMessage) {
             return res.status(400).json({
                 success: false,
-                message: 'Missing required trip fields: title, origin, destination, distanceKm, and totalCost are required.'
+                message: errorMessage
             });
         }
 
         const tripData = {
             user: req.user._id,
-            title: title.trim(),
-            origin,
-            destination,
-            stops: stops || [],
-            distanceKm: parseFloat(distanceKm),
-            durationMinutes: durationMinutes ? parseInt(durationMinutes, 10) : 0,
-            fuelType: fuelType || 'cng',
-            fuelEfficiency: fuelEfficiency ? parseFloat(fuelEfficiency) : 25,
-            fuelPrice: fuelPrice ? parseFloat(fuelPrice) : 75.09,
-            totalCost: parseFloat(totalCost),
-            fuelQuantity: fuelQuantity ? parseFloat(fuelQuantity) : 0,
-            co2EmissionsKg: co2EmissionsKg ? parseFloat(co2EmissionsKg) : 0,
-            comparison: comparison || {},
-            cityName: cityName || 'Reference',
-            notes: notes ? notes.trim() : ''
+            title: data.title,
+            origin: data.origin,
+            destination: data.destination,
+            stops: data.stops || [],
+            distanceKm: data.distanceKm,
+            durationMinutes: data.durationMinutes !== undefined ? Math.round(data.durationMinutes) : 0,
+            fuelType: data.fuelType || 'cng',
+            fuelEfficiency: data.fuelEfficiency !== undefined ? data.fuelEfficiency : 25,
+            fuelPrice: data.fuelPrice !== undefined ? data.fuelPrice : 75.09,
+            totalCost: data.totalCost,
+            fuelQuantity: data.fuelQuantity !== undefined ? data.fuelQuantity : 0,
+            co2EmissionsKg: data.co2EmissionsKg !== undefined ? data.co2EmissionsKg : 0,
+            comparison: data.comparison || {},
+            cityName: data.cityName || 'Reference',
+            notes: data.notes || ''
         };
 
         let savedTrip;
@@ -109,20 +98,31 @@ async function getTrips(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const page = parseInt(req.query.page, 10) || 1;
-        const limit = parseInt(req.query.limit, 10) || 20;
-        const skip = (page - 1) * limit;
-        const search = req.query.q ? req.query.q.trim() : '';
+        const { page, limit, skip, rawSearch, search } = parsePagination(req.query, {
+            defaultLimit: 20,
+            maxLimit: 50,
+            maxSearchLen: 60
+        });
 
         if (mode === 'fallback') {
-            const userTrips = memoryTripsFallback.filter(t => String(t.user) === String(req.user._id));
+            const needle = rawSearch.toLowerCase();
+            const filtered = memoryTripsFallback.filter(t => {
+                if (String(t.user) !== String(req.user._id)) return false;
+                if (!needle) return true;
+                return (
+                    (t.title || '').toLowerCase().includes(needle) ||
+                    (t.origin?.name || '').toLowerCase().includes(needle) ||
+                    (t.destination?.name || '').toLowerCase().includes(needle)
+                );
+            });
+            const pagedTrips = filtered.slice(skip, skip + limit);
             return res.status(200).json({
                 success: true,
-                count: userTrips.length,
-                total: userTrips.length,
-                page: 1,
-                pages: 1,
-                trips: userTrips
+                count: pagedTrips.length,
+                total: filtered.length,
+                page,
+                pages: Math.ceil(filtered.length / limit) || 1,
+                trips: pagedTrips
             });
         }
 
@@ -211,7 +211,15 @@ async function updateTrip(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const { title, notes, fuelEfficiency, fuelPrice } = req.body;
+        const { data, errorMessage } = parseBody(updateTripSchema, req.body);
+        if (errorMessage) {
+            return res.status(400).json({
+                success: false,
+                message: errorMessage
+            });
+        }
+
+        const { title, notes, fuelEfficiency, fuelPrice } = data;
 
         if (mode === 'fallback') {
             const index = memoryTripsFallback.findIndex(t => String(t._id) === req.params.id);
@@ -225,10 +233,10 @@ async function updateTrip(req, res, next) {
                 });
             }
 
-            if (title) existingTrip.title = title.trim();
-            if (notes !== undefined) existingTrip.notes = typeof notes === 'string' ? notes.trim() : notes;
-            if (fuelEfficiency) existingTrip.fuelEfficiency = parseFloat(fuelEfficiency);
-            if (fuelPrice) existingTrip.fuelPrice = parseFloat(fuelPrice);
+            if (title !== undefined) existingTrip.title = title;
+            if (notes !== undefined) existingTrip.notes = notes;
+            if (fuelEfficiency !== undefined) existingTrip.fuelEfficiency = fuelEfficiency;
+            if (fuelPrice !== undefined) existingTrip.fuelPrice = fuelPrice;
             existingTrip.updatedAt = new Date().toISOString();
 
             return res.status(200).json({ success: true, message: 'Trip updated successfully!', trip: existingTrip });
@@ -252,10 +260,10 @@ async function updateTrip(req, res, next) {
         }
 
         const updates = {};
-        if (title) updates.title = title.trim();
-        if (notes !== undefined) updates.notes = notes.trim();
-        if (fuelEfficiency) updates.fuelEfficiency = parseFloat(fuelEfficiency);
-        if (fuelPrice) updates.fuelPrice = parseFloat(fuelPrice);
+        if (title !== undefined) updates.title = title;
+        if (notes !== undefined) updates.notes = notes;
+        if (fuelEfficiency !== undefined) updates.fuelEfficiency = fuelEfficiency;
+        if (fuelPrice !== undefined) updates.fuelPrice = fuelPrice;
 
         trip = await Trip.findByIdAndUpdate(req.params.id, updates, {
             new: true,

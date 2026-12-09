@@ -6,6 +6,7 @@
 const Feedback = require('../models/Feedback');
 const appEvents = require('../utils/appEvents');
 const { requireDbOrFallback } = require('../config/db');
+const { parseBody, feedbackSchema } = require('../utils/validation');
 
 const memoryFeedbackFallback = [];
 
@@ -17,21 +18,20 @@ async function submitFeedback(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const { name, email, topic, subject, message } = req.body;
-
-        if (!name || !email || !topic || !subject || !message) {
+        const { data, errorMessage } = parseBody(feedbackSchema, req.body);
+        if (errorMessage) {
             return res.status(400).json({
                 success: false,
-                message: 'All fields (name, email, topic, subject, message) are required.'
+                message: errorMessage
             });
         }
 
         const feedbackData = {
-            name: name.trim(),
-            email: email.trim().toLowerCase(),
-            topic: topic.trim(),
-            subject: subject.trim(),
-            message: message.trim(),
+            name: data.name,
+            email: data.email.toLowerCase(),
+            topic: data.topic,
+            subject: data.subject,
+            message: data.message,
             user: req.user ? req.user._id : null
         };
 

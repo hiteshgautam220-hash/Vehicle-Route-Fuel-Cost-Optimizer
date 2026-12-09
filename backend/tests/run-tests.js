@@ -397,6 +397,142 @@ async function runTests() {
         }
         assert(jwtStartupFailed, 'Server auth middleware refuses to start without a strong JWT_SECRET');
 
+        // ----------------------------------------------------
+        // 11. Step 3 Security: Headers, CORS, Rate Limits, Zod & Bounds
+        // ----------------------------------------------------
+        console.log(`\n${yellow}11. Security Headers, CORS, Rate Limits, Zod Validation & Route Bounds:${reset}`);
+        const { parsePagination } = require('../utils/validation');
+
+        // B1: Helmet headers & no X-Powered-By
+        const secHeadersRes = await request(app).get('/api/health');
+        assert(
+            secHeadersRes.headers['x-content-type-options'] === 'nosniff' &&
+            Boolean(secHeadersRes.headers['content-security-policy']) &&
+            secHeadersRes.headers['x-powered-by'] === undefined,
+            'Helmet sets X-Content-Type-Options & CSP headers and hides X-Powered-By'
+        );
+
+        // B1: Strict CORS
+        const allowedCorsRes = await request(app)
+            .get('/api/health')
+            .set('Origin', 'http://localhost:5000');
+        assert(
+            allowedCorsRes.headers['access-control-allow-origin'] === 'http://localhost:5000',
+            'CORS allows configured local origin'
+        );
+        const blockedCorsRes = await request(app)
+            .get('/api/health')
+            .set('Origin', 'https://evil.example.com');
+        assert(
+            blockedCorsRes.headers['access-control-allow-origin'] === undefined,
+            'CORS rejects disallowed external origin'
+        );
+
+        // B1: 100kb JSON body cap
+        const hugeBodyRes = await request(app)
+            .post('/api/feedback')
+            .send({
+                name: 'Huge',
+                email: 'huge@example.com',
+                topic: 'Test',
+                subject: 'Oversize',
+                message: 'A'.repeat(150 * 1024)
+            });
+        assert(hugeBodyRes.status === 413, 'Express rejects JSON bodies larger than 100kb with 413');
+
+        // B3: Non-string / NoSQL-operator input returns 400 instead of 500
+        const objEmailLoginRes = await request(app)
+            .post('/api/auth/login')
+            .send({ email: { $ne: null }, password: 'RouteWiseTest#2026' });
+        assert(objEmailLoginRes.status === 400, 'POST /api/auth/login rejects object email ($ne) with 400');
+
+        const objNameRegisterRes = await request(app)
+            .post('/api/auth/register')
+            .send({ name: { $gt: '' }, email: 'valid@example.com', password: 'RouteWiseTest#2026' });
+        assert(objNameRegisterRes.status === 400, 'POST /api/auth/register rejects non-string name with 400');
+
+        const objTripRes = await request(app)
+            .post('/api/trips')
+            .set('Authorization', `Bearer ${authToken}`)
+            .send({
+                title: { $gt: '' },
+                origin: { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                destination: { name: 'Jaipur', lat: 26.9124, lng: 75.7873 },
+                distanceKm: 280,
+                totalCost: 840
+            });
+        assert(objTripRes.status === 400, 'POST /api/trips rejects non-string title with 400');
+
+        // B4: Regex escaping & unbounded limit clamp
+        const parsedQuery = parsePagination({ q: '  (a+)+$  ', limit: '100000', page: '-5' });
+        assert(
+            parsedQuery.search === '\\(a\\+\\)\\+\\$' && parsedQuery.limit === 50 && parsedQuery.page === 1,
+            'parsePagination escapes regex metacharacters and caps limit at 50'
+        );
+        const searchRegexRes = await request(app)
+            .get('/api/trips?q=(a%2B)%2B%24&limit=100000')
+            .set('Authorization', `Bearer ${authToken}`);
+        assert(searchRegexRes.status === 200, 'GET /api/trips handles regex metacharacters and huge limit safely');
+
+        // B5: Waypoint count, coordinate range, and positive number bounds
+        const twentySixWaypoints = Array.from({ length: 26 }, (_, i) => ({
+            name: `Stop ${i + 1}`,
+            lat: 28.6 + i * 0.01,
+            lng: 77.2 + i * 0.01
+        }));
+        const tooManyWpRes = await request(app)
+            .post('/api/routes/calculate')
+            .send({ waypoints: twentySixWaypoints });
+        assert(tooManyWpRes.status === 400, 'POST /api/routes/calculate rejects 26 waypoints with 400');
+
+        const outOfRangeWpRes = await request(app)
+            .post('/api/routes/calculate')
+            .send({
+                waypoints: [
+                    { name: 'Invalid', lat: 95, lng: 77.2 },
+                    { name: 'Jaipur', lat: 26.9124, lng: 75.7873 }
+                ]
+            });
+        assert(outOfRangeWpRes.status === 400, 'POST /api/routes/calculate rejects out-of-range coordinates with 400');
+
+        const negEffRes = await request(app)
+            .post('/api/routes/calculate')
+            .send({
+                waypoints: [
+                    { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                    { name: 'Jaipur', lat: 26.9124, lng: 75.7873 }
+                ],
+                fuelEfficiency: -5
+            });
+        assert(negEffRes.status === 400, 'POST /api/routes/calculate rejects negative fuelEfficiency with 400');
+
+        const zeroEffMapRes = await request(app)
+            .post('/api/routes/calculate')
+            .send({
+                waypoints: [
+                    { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                    { name: 'Jaipur', lat: 26.9124, lng: 75.7873 }
+                ],
+                efficiencies: { petrol: 0 }
+            });
+        assert(zeroEffMapRes.status === 400, 'POST /api/routes/calculate rejects zero in efficiencies map with 400');
+
+        // B1: Rate limiting (isolated client IP via X-Forwarded-For)
+        let got429 = false;
+        for (let i = 1; i <= 21; i++) {
+            const rlRes = await request(app)
+                .post('/api/auth/login')
+                .set('X-Forwarded-For', '203.0.113.50')
+                .send({ email: 'ratelimit@routewise.test', password: 'WrongPassword#2026' });
+            if (i <= 20 && rlRes.status === 429) {
+                break;
+            }
+            if (i === 21 && rlRes.status === 429) {
+                got429 = true;
+            }
+        }
+        assert(got429, 'POST /api/auth/login enforces rate limit and returns 429 on 21st attempt');
+
     } catch (err) {
         console.error(`${red}[Test Runner Exception]${reset}`, err);
         failedCount++;

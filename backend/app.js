@@ -7,6 +7,9 @@
 const express = require('express');
 const path = require('path');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const mongoSanitize = require('express-mongo-sanitize');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 const { isDbConnected, isFallbackAllowed } = require('./config/db');
 
@@ -21,17 +24,92 @@ const demoRoutes = require('./routes/demoRoutes');
 
 const app = express();
 
-// 1. CORS Middleware
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// 1. Security Headers (Helmet + CSP tailored for Leaflet, OSM tiles & CDN assets)
+app.use(helmet({
+    crossOriginEmbedderPolicy: false,
+    contentSecurityPolicy: {
+        directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://unpkg.com'],
+            scriptSrcAttr: ["'unsafe-inline'"],
+            styleSrc: [
+                "'self'",
+                "'unsafe-inline'",
+                'https://fonts.googleapis.com',
+                'https://cdn.jsdelivr.net',
+                'https://cdnjs.cloudflare.com',
+                'https://unpkg.com'
+            ],
+            fontSrc: ["'self'", 'https://fonts.gstatic.com', 'https://cdnjs.cloudflare.com'],
+            imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://unpkg.com'],
+            connectSrc: [
+                "'self'",
+                'https://router.project-osrm.org',
+                'https://vehicle-route-fuel-cost-optimizer.onrender.com',
+                'http://localhost:5000',
+                'http://127.0.0.1:5000'
+            ],
+            objectSrc: ["'none'"],
+            frameAncestors: ["'self'"]
+        }
+    }
+}));
+
+// 2. Strict CORS Middleware
+const configuredOrigins = process.env.CLIENT_URL
+    ? process.env.CLIENT_URL.split(',').map(o => o.trim()).filter(Boolean)
+    : [];
+const devOrigins = ['http://localhost:5000', 'http://127.0.0.1:5000', 'http://localhost:5173', 'http://localhost:3000'];
+const allowedOrigins = process.env.NODE_ENV === 'production'
+    ? (configuredOrigins.length > 0 ? configuredOrigins : ['https://vehicle-route-fuel-cost-optimizer.onrender.com'])
+    : Array.from(new Set([...configuredOrigins, ...devOrigins]));
+
 app.use(cors({
-    origin: '*',
+    origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+        return callback(null, false);
+    },
     credentials: true
 }));
 
-// 2. Request Body Parsing Middleware
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// 3. Request Body Parsing & NoSQL Injection Sanitization
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
+app.use(mongoSanitize());
 
-// 3. Static Files Serving
+// 4. Rate Limiting
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: 'Too many authentication attempts. Please try again in 15 minutes.'
+    }
+});
+
+const routeLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: 'Too many route calculation requests. Please wait a minute and try again.'
+    }
+});
+
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+app.use('/api/routes', routeLimiter);
+
+// 5. Static Files Serving
 // Uploaded files directory
 const uploadsDir = path.join(__dirname, 'uploads');
 app.use('/uploads', express.static(uploadsDir));

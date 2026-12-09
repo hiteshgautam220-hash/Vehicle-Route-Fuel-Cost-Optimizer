@@ -134,8 +134,11 @@ loadCitiesFromCsvStream();
 // @access  Public
 async function searchCities(req, res, next) {
     try {
-        const query = req.query.q ? req.query.q.trim().toLowerCase() : '';
-        const limit = parseInt(req.query.limit, 10) || 50;
+        const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60).toLowerCase() : '';
+        const rawLimit = typeof req.query.limit === 'string' || typeof req.query.limit === 'number'
+            ? parseInt(req.query.limit, 10)
+            : 50;
+        const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(rawLimit, 100) : 50;
 
         const allCities = await loadCitiesFromCsvStream();
 

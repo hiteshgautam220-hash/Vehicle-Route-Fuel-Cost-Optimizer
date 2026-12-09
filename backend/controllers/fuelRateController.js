@@ -5,6 +5,7 @@
 
 const FuelRate = require('../models/FuelRate');
 const { requireDbOrFallback } = require('../config/db');
+const { escapeRegex, parseBody, fuelRateSchema } = require('../utils/validation');
 
 // Default reference city rates
 const DEFAULT_CITY_RATES = [
@@ -33,14 +34,15 @@ async function getFuelRates(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const search = req.query.search ? req.query.search.toLowerCase().trim() : '';
+        const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 60) : '';
+        const searchRegex = rawSearch ? escapeRegex(rawSearch) : '';
 
         let rates;
         if (mode === 'db') {
-            const query = search ? {
+            const query = searchRegex ? {
                 $or: [
-                    { city: { $regex: search, $options: 'i' } },
-                    { state: { $regex: search, $options: 'i' } }
+                    { city: { $regex: searchRegex, $options: 'i' } },
+                    { state: { $regex: searchRegex, $options: 'i' } }
                 ]
             } : {};
             rates = await FuelRate.find(query).sort({ city: 1 }).populate('updatedBy', 'name');
@@ -51,10 +53,11 @@ async function getFuelRates(req, res, next) {
             }
         } else {
             rates = DEFAULT_CITY_RATES;
-            if (search) {
+            if (rawSearch) {
+                const lower = rawSearch.toLowerCase();
                 rates = rates.filter(r =>
-                    r.city.toLowerCase().includes(search) ||
-                    r.state.toLowerCase().includes(search)
+                    r.city.toLowerCase().includes(lower) ||
+                    r.state.toLowerCase().includes(lower)
                 );
             }
         }
@@ -77,11 +80,14 @@ async function getCityRate(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const cityName = req.params.city.toLowerCase().trim();
+        const cityName = typeof req.params.city === 'string' ? req.params.city.toLowerCase().trim().slice(0, 80) : '';
+        if (!cityName) {
+            return res.status(400).json({ success: false, message: 'Invalid city name.' });
+        }
 
         if (mode === 'db') {
             const rate = await FuelRate.findOne({
-                city: { $regex: new RegExp(`^${cityName}$`, 'i') }
+                city: { $regex: new RegExp(`^${escapeRegex(cityName)}$`, 'i') }
             });
             if (rate) {
                 return res.status(200).json({ success: true, rate });
@@ -111,14 +117,15 @@ async function updateFuelRate(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const { city, state, petrol, diesel, cng, trend } = req.body;
-
-        if (!city || !state || !petrol || !diesel || !cng) {
+        const { data, errorMessage } = parseBody(fuelRateSchema, req.body);
+        if (errorMessage) {
             return res.status(400).json({
                 success: false,
-                message: 'Please provide city, state, petrol, diesel, and cng rates.'
+                message: errorMessage
             });
         }
+
+        const { city, state, petrol, diesel, cng, trend } = data;
 
         if (mode === 'fallback') {
             return res.status(200).json({
@@ -129,13 +136,13 @@ async function updateFuelRate(req, res, next) {
         }
 
         const rate = await FuelRate.findOneAndUpdate(
-            { city: { $regex: new RegExp(`^${city.trim()}$`, 'i') } },
+            { city: { $regex: new RegExp(`^${escapeRegex(city)}$`, 'i') } },
             {
-                city: city.trim(),
-                state: state.trim(),
-                petrol: parseFloat(petrol),
-                diesel: parseFloat(diesel),
-                cng: parseFloat(cng),
+                city,
+                state,
+                petrol,
+                diesel,
+                cng,
                 trend: trend || 'Stable',
                 updatedBy: req.user._id,
                 lastUpdated: Date.now()

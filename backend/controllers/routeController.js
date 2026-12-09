@@ -4,40 +4,42 @@
  */
 
 const { calculateRouteAndFuel } = require('../services/routeService');
+const { parseBody, routeCalculateSchema } = require('../utils/validation');
+
+const DEFAULT_RATES = { petrol: 94.72, diesel: 87.62, cng: 75.09 };
+const DEFAULT_EFFICIENCIES = { petrol: 15, diesel: 20, cng: 25 };
 
 // @desc    Calculate distance and fuel prices for waypoints
 // @route   POST /api/routes/calculate
 // @access  Public
 async function calculateRoute(req, res, next) {
     try {
-        const { waypoints, fuelType, fuelEfficiency, fuelPrice, rates, efficiencies } = req.body;
-
-        if (!waypoints || !Array.isArray(waypoints) || waypoints.length < 2) {
+        const { data, errorMessage } = parseBody(routeCalculateSchema, req.body);
+        if (errorMessage) {
             return res.status(400).json({
                 success: false,
-                message: 'Please provide at least 2 valid waypoints (origin and destination) with lat and lng coordinates.'
+                message: errorMessage
             });
         }
 
-        // Validate coordinate values
-        for (let i = 0; i < waypoints.length; i++) {
-            const w = waypoints[i];
-            if (typeof w.lat !== 'number' || typeof w.lng !== 'number' || isNaN(w.lat) || isNaN(w.lng)) {
-                return res.status(400).json({
-                    success: false,
-                    message: `Waypoint #${i + 1} (${w.name || 'unnamed'}) contains invalid geographic coordinates.`
-                });
-            }
-        }
+        const fuelType = data.fuelType || 'cng';
+        const mergedRates = { ...DEFAULT_RATES, ...(data.rates || {}) };
+        const mergedEfficiencies = { ...DEFAULT_EFFICIENCIES, ...(data.efficiencies || {}) };
+        const defaultEffForType = mergedEfficiencies[fuelType] || DEFAULT_EFFICIENCIES.cng;
+        const defaultPriceForType = mergedRates[fuelType] || DEFAULT_RATES.cng;
 
         const result = await calculateRouteAndFuel({
-            waypoints,
+            waypoints: data.waypoints.map(w => ({
+                name: w.name || 'Waypoint',
+                lat: w.lat,
+                lng: w.lng
+            })),
             fuelParams: {
-                fuelType: fuelType || 'cng',
-                fuelEfficiency: parseFloat(fuelEfficiency) || 25,
-                fuelPrice: parseFloat(fuelPrice) || 75.09,
-                rates: rates || { petrol: 94.72, diesel: 87.62, cng: 75.09 },
-                efficiencies: efficiencies || { petrol: 15, diesel: 20, cng: 25 }
+                fuelType,
+                fuelEfficiency: data.fuelEfficiency !== undefined ? data.fuelEfficiency : defaultEffForType,
+                fuelPrice: data.fuelPrice !== undefined ? data.fuelPrice : defaultPriceForType,
+                rates: mergedRates,
+                efficiencies: mergedEfficiencies
             }
         });
 

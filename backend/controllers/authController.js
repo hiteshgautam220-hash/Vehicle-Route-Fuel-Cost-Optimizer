@@ -12,6 +12,12 @@ const User = require('../models/User');
 const appEvents = require('../utils/appEvents');
 const { JWT_SECRET } = require('../middleware/auth');
 const { requireDbOrFallback } = require('../config/db');
+const {
+    parseBody,
+    registerSchema,
+    loginSchema,
+    updateProfileSchema
+} = require('../utils/validation');
 
 // Development-only in-memory user registry (never pre-seeded with hardcoded credentials)
 const memoryUsers = [];
@@ -73,21 +79,15 @@ async function register(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const { name, email, password, fuelPreference, vehicleMileage } = req.body;
-
-        if (!name || !email || !password) {
+        const { data, errorMessage } = parseBody(registerSchema, req.body);
+        if (errorMessage) {
             return res.status(400).json({
                 success: false,
-                message: 'Please provide full name, email address, and password.'
+                message: errorMessage
             });
         }
 
-        if (typeof password !== 'string' || password.length < 10 || password.length > 128) {
-            return res.status(400).json({
-                success: false,
-                message: 'Password must be between 10 and 128 characters long.'
-            });
-        }
+        const { name, email, password, fuelPreference, vehicleMileage } = data;
 
         if (COMMON_PASSWORDS.has(password.toLowerCase())) {
             return res.status(400).json({
@@ -96,23 +96,23 @@ async function register(req, res, next) {
             });
         }
 
-        const cleanEmail = email.toLowerCase().trim();
+        const cleanEmail = email.toLowerCase();
 
         if (mode === 'db') {
             const existingUser = await User.findOne({ email: cleanEmail });
             if (existingUser) {
                 return res.status(409).json({
                     success: false,
-                    message: `An account with email '${email}' is already registered. Please sign in.`
+                    message: `An account with email '${cleanEmail}' is already registered. Please sign in.`
                 });
             }
 
             const user = await User.create({
-                name: name.trim(),
+                name,
                 email: cleanEmail,
                 password,
                 fuelPreference: fuelPreference || 'cng',
-                vehicleMileage: vehicleMileage ? parseFloat(vehicleMileage) : 24
+                vehicleMileage: vehicleMileage !== undefined ? vehicleMileage : 24
             });
 
             appEvents.emit('user:registered', {
@@ -129,7 +129,7 @@ async function register(req, res, next) {
         if (existingMemUser) {
             return res.status(409).json({
                 success: false,
-                message: `An account with email '${email}' is already registered. Please sign in.`
+                message: `An account with email '${cleanEmail}' is already registered. Please sign in.`
             });
         }
 
@@ -138,12 +138,12 @@ async function register(req, res, next) {
 
         const newMemUser = {
             _id: 'usr_' + Date.now() + Math.floor(Math.random() * 1000),
-            name: name.trim(),
+            name,
             email: cleanEmail,
             passwordHash,
             role: 'user',
             fuelPreference: fuelPreference || 'cng',
-            vehicleMileage: vehicleMileage ? parseFloat(vehicleMileage) : 24,
+            vehicleMileage: vehicleMileage !== undefined ? vehicleMileage : 24,
             avatar: null,
             createdAt: new Date().toISOString()
         };
@@ -169,16 +169,16 @@ async function login(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const { email, password } = req.body;
-
-        if (!email || !password) {
+        const { data, errorMessage } = parseBody(loginSchema, req.body);
+        if (errorMessage) {
             return res.status(400).json({
                 success: false,
-                message: 'Please provide both email and password.'
+                message: 'Invalid input.'
             });
         }
 
-        const cleanEmail = email.toLowerCase().trim();
+        const cleanEmail = data.email.toLowerCase();
+        const { password } = data;
 
         if (mode === 'db') {
             const user = await User.findOne({ email: cleanEmail }).select('+password');
@@ -247,13 +247,21 @@ async function updateProfile(req, res, next) {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
 
-        const { name, fuelPreference, vehicleMileage } = req.body;
+        const { data, errorMessage } = parseBody(updateProfileSchema, req.body);
+        if (errorMessage) {
+            return res.status(400).json({
+                success: false,
+                message: errorMessage
+            });
+        }
+
+        const { name, fuelPreference, vehicleMileage } = data;
 
         if (mode === 'db') {
             const updates = {};
-            if (name) updates.name = name.trim();
-            if (fuelPreference) updates.fuelPreference = fuelPreference;
-            if (vehicleMileage !== undefined) updates.vehicleMileage = parseFloat(vehicleMileage);
+            if (name !== undefined) updates.name = name;
+            if (fuelPreference !== undefined) updates.fuelPreference = fuelPreference;
+            if (vehicleMileage !== undefined) updates.vehicleMileage = vehicleMileage;
 
             const updatedUser = await User.findByIdAndUpdate(
                 req.user._id,
@@ -276,9 +284,9 @@ async function updateProfile(req, res, next) {
                 message: 'User not found.'
             });
         }
-        if (name) user.name = name.trim();
-        if (fuelPreference) user.fuelPreference = fuelPreference;
-        if (vehicleMileage !== undefined) user.vehicleMileage = parseFloat(vehicleMileage);
+        if (name !== undefined) user.name = name;
+        if (fuelPreference !== undefined) user.fuelPreference = fuelPreference;
+        if (vehicleMileage !== undefined) user.vehicleMileage = vehicleMileage;
 
         res.status(200).json({
             success: true,

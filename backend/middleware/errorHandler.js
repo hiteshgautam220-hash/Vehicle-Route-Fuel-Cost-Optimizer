@@ -14,8 +14,16 @@ function notFound(req, res, next) {
 
 // Centralized Error-Handling Middleware
 function errorHandler(err, req, res, next) {
-    let statusCode = res.statusCode === 200 ? 500 : res.statusCode;
+    let statusCode = err.statusCode || err.status || (res.statusCode === 200 ? 500 : res.statusCode);
     let message = err.message || 'An internal server error occurred';
+
+    if (err.type === 'entity.too.large') {
+        statusCode = 413;
+        message = 'Request payload is too large. Maximum allowed size is 100kb.';
+    } else if (err.type === 'entity.parse.failed') {
+        statusCode = 400;
+        message = 'Malformed JSON payload.';
+    }
 
     // Handle Mongoose Bad ObjectId (CastError)
     if (err.name === 'CastError' && err.kind === 'ObjectId') {
