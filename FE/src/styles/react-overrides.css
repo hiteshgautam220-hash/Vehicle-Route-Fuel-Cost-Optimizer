@@ -1,0 +1,67 @@
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: var(--bg);
+  color: var(--ink);
+}
+
+.custom-toast-container {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+}
+
+.custom-toast {
+  display: flex;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--strong);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme='dark'] {
+  --bg: #0b1120;
+  --surface: #111827;
+  --alt: #1e293b;
+  --ink: #f1f5f9;
+  --muted: #94a3b8;
+  --line: #1f2937;
+  --strong: #334155;
+}
+
+[data-theme='dark'] .card,
+[data-theme='dark'] .modal-content,
+[data-theme='dark'] .dropdown-menu,
+[data-theme='dark'] .list-group-item {
+  background-color: var(--surface);
+  color: var(--ink);
+  border-color: var(--strong) !important;
+}
+
+[data-theme='dark'] .bg-light {
+  background-color: var(--alt) !important;
+  color: var(--ink) !important;
+}
+
+[data-theme='dark'] .bg-white {
+  background-color: var(--surface) !important;
+  color: var(--ink) !important;
+}
+
+[data-theme='dark'] .form-control,
+[data-theme='dark'] .form-select {
+  background-color: #0f172a;
+  color: var(--ink);
+  border-color: var(--strong);
+}
+
+[data-theme='dark'] .text-muted {
+  color: var(--muted) !important;
+}

@@ -1,6 +1,9 @@
-# Dependencies
+# Dependencies & build outputs
 node_modules/
-package-lock.json
+CE1/**/node_modules/
+CE2/node_modules/
+FE/node_modules/
+FE/dist/
 
 # Environment variables
 .env
@@ -14,12 +17,18 @@ yarn-error.log*
 *.log
 
 # Uploaded dynamic assets
-backend/uploads/*
-!backend/uploads/.gitkeep
-backend/uploads/avatars/*
-!backend/uploads/avatars/.gitkeep
-backend/uploads/trips/*
-!backend/uploads/trips/.gitkeep
+CE2/uploads/*
+!CE2/uploads/.gitkeep
+CE2/uploads/avatars/*
+!CE2/uploads/avatars/.gitkeep
+CE2/uploads/trips/*
+!CE2/uploads/trips/.gitkeep
+CE1/backend/uploads/*
+!CE1/backend/uploads/.gitkeep
+CE1/backend/uploads/avatars/*
+!CE1/backend/uploads/avatars/.gitkeep
+CE1/backend/uploads/trips/*
+!CE1/backend/uploads/trips/.gitkeep
 
 # OS and Editor
 .DS_Store

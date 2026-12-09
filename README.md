@@ -1,7 +1,29 @@
 # RouteWise — Vehicle Route & Multi-Fuel Cost Optimizer
-### Full-Stack Web Application (Node.js, Express.js, MongoDB & Modern Frontend)
+### Full-Stack Web Application (React, Node.js, Express.js & MongoDB)
 
-RouteWise is a modern full-stack web application designed to optimize multi-stop vehicle journeys across India and provide real-time economic cost comparisons between **Petrol**, **Diesel**, and **CNG**.
+RouteWise is a full-stack web application designed to optimize multi-stop vehicle journeys across India (including intermediate stop-reordering) and provide server-verified economic cost comparisons between **Petrol**, **Diesel**, and **CNG**.
+
+---
+
+## Repository Structure (Evaluation Layout)
+
+- **`CE1/`** — First Continuous Evaluation project (vanilla HTML5, CSS3, modular JavaScript in `CE1/frontend/`, and Express/Mongoose API in `CE1/backend/`).
+- **`CE2/`** — Hardened MVC Backend project (`config/`, `controllers/`, `middleware/`, `models/`, `routes/`, `services/`, `utils/`, `tests/`, `app.js`, `server.js`) with Helmet CSP, rate limiting, Zod validation, magic-byte upload checks, private receipts, server-side cost recalculation, and OSRM/2-opt stop-reordering (`D1`).
+- **`FE/`** — React + Vite Frontend project (`FE/src/api/`, `FE/src/context/`, `FE/src/components/`) converting the vanilla JS frontend into React components with JSX XSS protection and private receipt preview.
+
+### Quick Start Commands (from Repository Root)
+```bash
+# Development (2 terminals)
+npm run dev          # Express API on http://localhost:5000
+npm run dev:client   # Vite React dev server on http://localhost:5173
+
+# Production / Single-Server Build
+npm run build        # Builds React bundle into FE/dist/
+npm start            # Serves FE/dist/ + API on http://localhost:5000
+
+# Automated Integration & Security Tests (mongodb-memory-server)
+npm test
+```
 
 ---
 

@@ -1,0 +1,36 @@
+name: RouteWise CI
+
+on:
+  push:
+    branches: [main, Routewise]
+  pull_request:
+    branches: [main, Routewise]
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Install React client dependencies (FE)
+        run: npm --prefix FE ci
+
+      - name: Build React client (FE)
+        run: npm --prefix FE run build
+
+      - name: Run backend tests (CE2 with mongodb-memory-server)
+        env:
+          JWT_SECRET: ci_ephemeral_test_jwt_secret_minimum_32_characters_long
+          NODE_ENV: test
+        run: npm test

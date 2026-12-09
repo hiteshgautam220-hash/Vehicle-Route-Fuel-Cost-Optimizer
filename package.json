@@ -2,13 +2,15 @@
   "name": "routewise-fullstack",
   "version": "2.0.0",
   "description": "RouteWise Vehicle Route & Multi-Fuel Cost Optimizer - Full-Stack Application",
-  "main": "backend/server.js",
+  "main": "CE2/server.js",
   "scripts": {
-    "start": "node backend/server.js",
-    "dev": "nodemon backend/server.js",
-    "seed": "node backend/utils/seed.js",
-    "test": "node backend/tests/run-tests.js",
-    "install:backend": "npm --prefix backend install"
+    "start": "node CE2/server.js",
+    "dev": "nodemon CE2/server.js",
+    "dev:client": "npm --prefix FE run dev",
+    "client:install": "npm --prefix FE install",
+    "build": "npm --prefix FE run build",
+    "seed": "node CE2/utils/seed.js",
+    "test": "node CE2/tests/run-tests.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

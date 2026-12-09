@@ -8,14 +8,16 @@ This document provides a comprehensive, rigorous mapping between every topic in 
 
 | Topic Area | Primary Implementation Files | Live Verification Endpoint / Command |
 | :--- | :--- | :--- |
-| **1. Asynchronous JavaScript** | `frontend/js/api.js`, `backend/controllers/demoController.js` | `GET /api/demo/async-comparison` |
-| **2. Node.js Core & V8 Engine** | `backend/server.js`, `backend/controllers/demoController.js` | `GET /api/demo/node-info` |
-| **3. Node Streams, Buffers & fs** | `backend/controllers/cityController.js`, `backend/utils/appEvents.js` | `GET /api/demo/streams-buffers` |
-| **4. Node.js EventEmitter** | `backend/utils/appEvents.js`, `backend/controllers/tripController.js` | `GET /api/demo/event-emitter` |
-| **5. Express.js REST Framework** | `backend/app.js`, `backend/routes/`, `backend/controllers/` | `npm test` & `GET /api/health` |
-| **6. Authentication & Security** | `backend/middleware/auth.js`, `backend/controllers/authController.js` | `POST /api/auth/login`, `POST /api/auth/register` |
-| **7. Multer Safe File Uploads** | `backend/middleware/upload.js`, `backend/routes/authRoutes.js` | `POST /api/auth/avatar` |
-| **8. MongoDB & Mongoose ODM** | `backend/config/db.js`, `backend/models/Trip.js`, `backend/models/User.js` | `POST /api/trips`, `GET /api/trips` |
+| **1. Asynchronous JavaScript** | `FE/src/api/client.js`, `CE2/controllers/demoController.js` | `GET /api/demo/async-comparison` |
+| **2. Node.js Core & V8 Engine** | `CE2/server.js`, `CE2/controllers/demoController.js` | `GET /api/demo/node-info` |
+| **3. Node Streams, Buffers & fs** | `CE2/controllers/cityController.js`, `CE2/utils/appEvents.js` | `GET /api/demo/streams-buffers` |
+| **4. Node.js EventEmitter** | `CE2/utils/appEvents.js`, `CE2/controllers/tripController.js` | `GET /api/demo/event-emitter` |
+| **5. Express.js REST Framework** | `CE2/app.js`, `CE2/routes/`, `CE2/controllers/` | `npm test` & `GET /api/health` |
+| **6. Authentication & Security** | `CE2/middleware/auth.js`, `CE2/utils/validation.js`, `CE2/controllers/authController.js` | `POST /api/auth/login`, `POST /api/auth/register` |
+| **7. Multer Safe File Uploads** | `CE2/middleware/upload.js`, `CE2/routes/tripRoutes.js`, `CE2/routes/authRoutes.js` | `POST /api/auth/avatar`, `GET /api/trips/:id/attachment` |
+| **8. MongoDB & Mongoose ODM** | `CE2/config/db.js`, `CE2/models/Trip.js`, `CE2/models/User.js` | `POST /api/trips`, `GET /api/trips` |
+| **9. React & Vite SPA (`FE/`)** | `FE/src/App.jsx`, `FE/src/context/`, `FE/src/components/` | `npm run build` & `GET /` |
+| **10. Route Optimization (`D1`)** | `CE2/services/routeService.js`, `FE/src/components/RoutePlanner.jsx` | `POST /api/routes/calculate` |
 
 ---
 
