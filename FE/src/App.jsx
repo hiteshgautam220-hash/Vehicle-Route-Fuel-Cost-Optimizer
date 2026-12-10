@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from './api/client';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -11,27 +11,29 @@ import FuelSimulator from './components/FuelSimulator';
 import FuelRatesSection from './components/FuelRatesSection';
 import SavedTripsSection from './components/SavedTripsSection';
 import FeedbackSection from './components/FeedbackSection';
+import Footer from './components/Footer';
 import AuthModal from './components/AuthModal';
 import ProfileModal from './components/ProfileModal';
 import SyllabusModal from './components/SyllabusModal';
+
+const SECTIONS = ['optimizer', 'comparison', 'rates', 'about'];
 
 function RouteWiseShell() {
   const { user } = useAuth();
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState('planner');
+  const [activeSection, setActiveSection] = useState('optimizer');
   const [fuelRates, setFuelRates] = useState(CITY_FUEL_RATES);
-  const [totalCitiesCount, setTotalCitiesCount] = useState(4211);
+  const [totalCitiesCount, setTotalCitiesCount] = useState(4231);
   const [healthStatus, setHealthStatus] = useState(null);
   const [savedCount, setSavedCount] = useState(0);
   const [savedRefreshKey, setSavedRefreshKey] = useState(0);
 
   const [presetTrigger, setPresetTrigger] = useState(null);
   const [cityPriceTrigger, setCityPriceTrigger] = useState(null);
+  const [savedModalOpen, setSavedModalOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [syllabusOpen, setSyllabusOpen] = useState(false);
-
-  const plannerAnchorRef = useRef(null);
 
   useEffect(() => {
     api.health()
@@ -70,22 +72,43 @@ function RouteWiseShell() {
       .catch(() => {});
   }, [user, savedRefreshKey]);
 
-  const jumpToPlanner = () => {
-    setActiveTab('planner');
-    setTimeout(() => {
-      plannerAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 60);
+  // Scroll-spy for one-page layout
+  useEffect(() => {
+    const onScroll = () => {
+      let current = 'optimizer';
+      for (const name of SECTIONS) {
+        const el = document.getElementById(`view-${name}`);
+        if (el && el.getBoundingClientRect().top <= 110) {
+          current = name;
+        }
+      }
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 6) {
+        current = 'about';
+      }
+      setActiveSection(current);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const navigateToSection = (sectionId) => {
+    const targetId = sectionId === 'landing' ? 'view-landing' : `view-${sectionId}`;
+    const el = document.getElementById(targetId);
+    if (sectionId !== 'landing') setActiveSection(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
 
   const handleLaunchPreset = (preset) => {
     setPresetTrigger({ ...preset, _ts: Date.now() });
-    jumpToPlanner();
+    navigateToSection('optimizer');
   };
 
   const handleApplyCityRate = (cityObj) => {
     setCityPriceTrigger({ ...cityObj, _ts: Date.now() });
-    showToast(`Applied ${cityObj.city} rates to Route Planner`, 'success');
-    jumpToPlanner();
+    showToast(`Loaded ${cityObj.city} fuel prices to Planner!`, 'success');
+    navigateToSection('optimizer');
   };
 
   const handleLoadSavedTrip = (trip) => {
@@ -98,59 +121,56 @@ function RouteWiseShell() {
       fuelPrice: trip.fuelPrice,
       _ts: Date.now()
     });
-    jumpToPlanner();
+    navigateToSection('optimizer');
   };
 
   return (
-    <div id="top" className="min-vh-100 d-flex flex-column">
+    <div id="main-app-wrapper">
       <Navbar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        activeSection={activeSection}
+        onNavigate={navigateToSection}
         savedCount={savedCount}
+        onOpenSavedModal={() => setSavedModalOpen(true)}
         onOpenSyllabus={() => setSyllabusOpen(true)}
         onOpenProfile={() => setProfileOpen(true)}
+      />
+
+      <main className="container my-4 flex-grow-1">
+        <LandingHero
+          totalCitiesCount={totalCitiesCount}
+          onLaunchPreset={handleLaunchPreset}
+          onNavigate={navigateToSection}
+        />
+
+        <RoutePlanner
+          fuelRates={fuelRates}
+          presetTrigger={presetTrigger}
+          cityPriceTrigger={cityPriceTrigger}
+          savedCount={savedCount}
+          onOpenSavedModal={() => setSavedModalOpen(true)}
+          onTripSaved={() => setSavedRefreshKey((k) => k + 1)}
+        />
+
+        <FuelSimulator onNavigate={navigateToSection} />
+
+        <FuelRatesSection fuelRates={fuelRates} onApplyCityRate={handleApplyCityRate} />
+
+        <FeedbackSection totalCitiesCount={totalCitiesCount} />
+      </main>
+
+      <Footer
+        onNavigate={navigateToSection}
+        totalCitiesCount={totalCitiesCount}
         healthStatus={healthStatus}
       />
 
-      <main className="container-fluid px-3 px-lg-4 py-4 flex-grow-1" style={{ maxWidth: 1320 }}>
-        {activeTab === 'planner' && (
-          <>
-            <LandingHero
-              totalCitiesCount={totalCitiesCount}
-              onLaunchPreset={handleLaunchPreset}
-              onJumpToPlanner={jumpToPlanner}
-            />
-            <div ref={plannerAnchorRef}>
-              <RoutePlanner
-                fuelRates={fuelRates}
-                presetTrigger={presetTrigger}
-                cityPriceTrigger={cityPriceTrigger}
-                onTripSaved={() => setSavedRefreshKey((k) => k + 1)}
-              />
-            </div>
-          </>
-        )}
-
-        {activeTab === 'compare' && <FuelSimulator />}
-
-        {activeTab === 'rates' && (
-          <FuelRatesSection fuelRates={fuelRates} onApplyCityRate={handleApplyCityRate} />
-        )}
-
-        {activeTab === 'saved' && (
-          <SavedTripsSection
-            refreshKey={savedRefreshKey}
-            onCountChange={setSavedCount}
-            onLoadTrip={handleLoadSavedTrip}
-          />
-        )}
-
-        {activeTab === 'feedback' && <FeedbackSection />}
-      </main>
-
-      <footer className="border-top py-3 px-4 small text-muted text-center" style={{ background: 'var(--surface)' }}>
-        &copy; {new Date().getFullYear()} <strong>RouteWise</strong> &bull; React + Node.js + Express + MongoDB
-      </footer>
+      <SavedTripsSection
+        open={savedModalOpen}
+        onClose={() => setSavedModalOpen(false)}
+        refreshKey={savedRefreshKey}
+        onCountChange={setSavedCount}
+        onLoadTrip={handleLoadSavedTrip}
+      />
 
       <AuthModal onAuthSuccess={() => setSavedRefreshKey((k) => k + 1)} />
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />

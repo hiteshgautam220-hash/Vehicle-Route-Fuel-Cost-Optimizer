@@ -9,6 +9,7 @@
     "dev:client": "npm --prefix FE run dev",
     "client:install": "npm --prefix FE install",
     "build": "npm --prefix FE run build",
+    "postinstall": "npm --prefix FE install && npm --prefix FE run build",
     "seed": "node CE2/utils/seed.js",
     "test": "node CE2/tests/run-tests.js"
   },

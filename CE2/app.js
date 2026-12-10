@@ -5,6 +5,7 @@
  */
 
 const express = require('express');
+const fs = require('fs');
 const path = require('path');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -153,11 +154,18 @@ app.use('/api/feedback', feedbackRoutes);
 app.use('/api/demo', demoRoutes);
 
 // 6. Serve Frontend index.html for Root and Non-API Single-Page Routing
+const frontendIndexPath = path.join(frontendDir, 'index.html');
 app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) {
         return next();
     }
-    res.sendFile(path.join(frontendDir, 'index.html'));
+    if (!fs.existsSync(frontendIndexPath)) {
+        return res.status(503).json({
+            success: false,
+            message: 'Frontend build (FE/dist) not found. Run npm run build first.'
+        });
+    }
+    res.sendFile(frontendIndexPath);
 });
 
 // 7. 404 & Centralized Error Handlers

@@ -84,22 +84,29 @@ export const HERO_CITIES = [
 export const FEATURED_ROUTES = [
   {
     id: 'golden-triangle',
-    title: 'Golden Triangle Heritage Circuit',
+    title: 'Golden Triangle Express',
     category: 'tourism',
-    categoryLabel: 'Heritage & Tourism',
+    categoryLabel: 'Heritage Circuit',
+    badgeClass: 'bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25',
+    badgeIcon: 'fa-landmark',
     origin: { name: 'Delhi', lat: 28.6139, lng: 77.2090 },
     destination: { name: 'Jaipur', lat: 26.9124, lng: 75.7873 },
     stops: [{ name: 'Agra', lat: 27.1767, lng: 78.0081 }],
     distanceKm: 470,
     timeEst: '7.5 hrs',
+    petrolCost: 3950,
+    dieselCost: 2740,
+    cngCost: 1880,
     cngSave: 2070,
-    description: 'Iconic North Indian circuit traversing the Taj Mahal in Agra and royal palaces in Jaipur.'
+    description: 'Traverse the Taj Mahal in Agra and royal palaces in Jaipur along high-speed expressways.'
   },
   {
     id: 'western-freight',
-    title: 'Western Industrial Freightway (Unordered Demo)',
+    title: 'Western Industrial Freightway',
     category: 'freight',
-    categoryLabel: 'Commercial Freight',
+    categoryLabel: 'Heavy Freight',
+    badgeClass: 'bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25',
+    badgeIcon: 'fa-truck',
     origin: { name: 'Delhi', lat: 28.6139, lng: 77.2090 },
     destination: { name: 'Mumbai', lat: 19.0760, lng: 72.8777 },
     stops: [
@@ -109,14 +116,19 @@ export const FEATURED_ROUTES = [
     ],
     distanceKm: 1418,
     timeEst: '22 hrs',
+    petrolCost: 11940,
+    dieselCost: 8290,
+    cngCost: 5680,
     cngSave: 6260,
-    description: 'Try this intentionally shuffled stop order to see the D1 optimizer reorder Jaipur → Ahmedabad → Surat.'
+    description: 'The main commercial artery linking North Indian industrial hubs to India\'s financial capital (with D1 stop optimization).'
   },
   {
     id: 'southern-tech',
     title: 'Southern IT & Innovation Corridor',
     category: 'tech',
     categoryLabel: 'Tech & Commerce',
+    badgeClass: 'bg-success bg-opacity-10 text-success border border-success border-opacity-25',
+    badgeIcon: 'fa-bolt',
     origin: { name: 'Bengaluru', lat: 12.9716, lng: 77.5946 },
     destination: { name: 'Chennai', lat: 13.0827, lng: 80.2707 },
     stops: [
@@ -125,14 +137,40 @@ export const FEATURED_ROUTES = [
     ],
     distanceKm: 680,
     timeEst: '11 hrs',
+    petrolCost: 5730,
+    dieselCost: 3980,
+    cngCost: 2725,
     cngSave: 3005,
-    description: 'Traversing southern tech hubs, automotive belts, and port terminals down to Chennai.'
+    description: 'Connecting Silicon Valley of India across industrial manufacturing centers to Chennai Port.'
+  },
+  {
+    id: 'himalayan-foothills',
+    title: 'Himalayan Foothills & Ganga',
+    category: 'tourism',
+    categoryLabel: 'Scenic Mountain',
+    badgeClass: 'bg-light text-dark border',
+    badgeIcon: 'fa-mountain',
+    origin: { name: 'Delhi', lat: 28.6139, lng: 77.2090 },
+    destination: { name: 'Rishikesh', lat: 30.0869, lng: 78.2676 },
+    stops: [
+      { name: 'Chandigarh', lat: 30.7333, lng: 76.7794 },
+      { name: 'Dehradun', lat: 30.3165, lng: 78.0322 }
+    ],
+    distanceKm: 485,
+    timeEst: '8.5 hrs',
+    petrolCost: 4090,
+    dieselCost: 2840,
+    cngCost: 1940,
+    cngSave: 2150,
+    description: 'Scenic Himalayan escape crossing Punjab & Haryana expressways up into serene river valleys.'
   },
   {
     id: 'konkan-coast',
-    title: 'Western Ghats & Konkan Coast Cruise',
+    title: 'Konkan Coast & Ghats Cruise',
     category: 'coastal',
     categoryLabel: 'Coastal Roadtrip',
+    badgeClass: 'bg-info bg-opacity-10 text-info border border-info border-opacity-25',
+    badgeIcon: 'fa-umbrella-beach',
     origin: { name: 'Mumbai', lat: 19.0760, lng: 72.8777 },
     destination: { name: 'Goa', lat: 15.4909, lng: 73.8278 },
     stops: [
@@ -141,7 +179,10 @@ export const FEATURED_ROUTES = [
     ],
     distanceKm: 590,
     timeEst: '10 hrs',
+    petrolCost: 4980,
+    dieselCost: 3450,
+    cngCost: 2360,
     cngSave: 2620,
-    description: 'Crossing the Mumbai-Pune Expressway, Western Ghats hills, and descending into Goan beaches.'
+    description: 'The ultimate roadtrip experience crossing the Western Ghats and descending into Goa\'s palm beaches.'
   }
 ];

@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
-export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTrip }) {
+export default function SavedTripsSection({ open, onClose, refreshKey, onCountChange, onLoadTrip }) {
   const { user, openAuthModal } = useAuth();
   const { showToast } = useToast();
 
@@ -12,7 +12,6 @@ export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTri
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
-  const [total, setTotal] = useState(0);
 
   const [editingTrip, setEditingTrip] = useState(null);
   const [editTitle, setEditTitle] = useState('');
@@ -25,7 +24,6 @@ export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTri
   const fetchTrips = useCallback(async () => {
     if (!user) {
       setTrips([]);
-      setTotal(0);
       if (onCountChange) onCountChange(0);
       return;
     }
@@ -35,7 +33,6 @@ export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTri
       const list = Array.isArray(res.trips) ? res.trips : [];
       setTrips(list);
       setPages(res.pages || 1);
-      setTotal(res.total ?? list.length);
       if (onCountChange && !search.trim()) {
         onCountChange(res.total ?? list.length);
       }
@@ -47,32 +44,26 @@ export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTri
   }, [user, page, search, onCountChange, showToast]);
 
   useEffect(() => {
-    fetchTrips();
-  }, [fetchTrips, refreshKey]);
+    if (open) fetchTrips();
+  }, [open, fetchTrips, refreshKey]);
 
   useEffect(() => {
     return () => {
-      if (receiptPreview?.blobUrl) {
-        URL.revokeObjectURL(receiptPreview.blobUrl);
-      }
+      if (receiptPreview?.blobUrl) URL.revokeObjectURL(receiptPreview.blobUrl);
     };
   }, [receiptPreview]);
 
+  if (!open) return null;
+
   const handleDelete = async (trip) => {
-    if (!window.confirm(`Delete saved trip "${trip.title}"?`)) return;
+    if (!window.confirm(`Are you sure you want to permanently delete "${trip.title}"?`)) return;
     try {
       await api.trips.remove(trip._id);
-      showToast('Trip deleted.', 'info');
+      showToast('Trip removed from database.', 'info');
       fetchTrips();
     } catch (err) {
       showToast(err.message || 'Failed to delete trip.', 'error');
     }
-  };
-
-  const openEdit = (trip) => {
-    setEditingTrip(trip);
-    setEditTitle(trip.title || '');
-    setEditNotes(trip.notes || '');
   };
 
   const handleSaveEdit = async (e) => {
@@ -118,208 +109,222 @@ export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTri
   };
 
   const closeReceiptPreview = () => {
-    if (receiptPreview?.blobUrl) {
-      URL.revokeObjectURL(receiptPreview.blobUrl);
-    }
+    if (receiptPreview?.blobUrl) URL.revokeObjectURL(receiptPreview.blobUrl);
     setReceiptPreview(null);
   };
 
-  if (!user) {
-    return (
-      <section className="card border shadow-sm p-5 text-center mb-5">
-        <i className="fas fa-lock fa-2x text-primary mb-3" />
-        <h5 className="fw-bold">Sign In to Access Saved Trips</h5>
-        <p className="text-muted small mx-auto mb-4" style={{ maxWidth: 460 }}>
-          Saved trips, cost comparisons, and private toll/fuel receipts are tied to your authenticated MongoDB account.
-        </p>
-        <div>
-          <button type="button" className="btn btn-primary px-4" onClick={() => openAuthModal('signin')}>
-            Sign In / Create Account
-          </button>
-        </div>
-      </section>
-    );
-  }
-
   return (
-    <section className="mb-5">
-      <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
-        <div>
-          <h4 className="fw-bold mb-1">
-            <i className="fas fa-bookmark text-primary me-2" /> Saved Trips ({total})
-          </h4>
-          <p className="text-muted small mb-0">
-            All totals and multi-fuel comparisons are computed server-side and escaped automatically in React JSX.
-          </p>
-        </div>
-        <div className="d-flex gap-2" style={{ minWidth: 280 }}>
-          <input
-            type="search"
-            className="form-control"
-            placeholder="Search saved trips..."
-            value={search}
-            onChange={(e) => {
-              setPage(1);
-              setSearch(e.target.value);
-            }}
-          />
+    <div
+      className="modal d-block"
+      tabIndex="-1"
+      style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)', zIndex: 1080 }}
+      onClick={onClose}
+    >
+      <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-content">
+          <div className="modal-header">
+            <h5 className="modal-title fw-bold">
+              <i className="fas fa-bookmark text-primary me-2" />My Saved Trips
+            </h5>
+            <button type="button" className="btn-close" aria-label="Close" onClick={onClose} />
+          </div>
+
+          <div className="modal-body" style={{ maxHeight: '75vh', overflowY: 'auto' }}>
+            {!user ? (
+              <div className="text-center py-4">
+                <div className="mb-3">
+                  <span
+                    className="d-inline-flex align-items-center justify-content-center bg-primary bg-opacity-10 text-primary rounded-circle"
+                    style={{ width: 60, height: 60, fontSize: 26 }}
+                  >
+                    <i className="fas fa-bookmark" />
+                  </span>
+                </div>
+                <h5 className="fw-bold text-dark mb-2">Guest Mode Active</h5>
+                <p className="text-muted small mb-4 mx-auto" style={{ maxWidth: 440 }}>
+                  You are exploring in <strong>Guest Mode</strong>. Saved trips and private receipts are securely stored in MongoDB under user accounts.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary px-3 py-2 fw-semibold"
+                  onClick={() => {
+                    onClose();
+                    openAuthModal('signin');
+                  }}
+                >
+                  <i className="fas fa-sign-in-alt me-1" /> Sign In / Create Account
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="mb-3">
+                  <input
+                    type="search"
+                    className="form-control form-control-sm"
+                    placeholder="Search saved trips by title or city..."
+                    value={search}
+                    onChange={(e) => {
+                      setPage(1);
+                      setSearch(e.target.value);
+                    }}
+                  />
+                </div>
+
+                {loading ? (
+                  <div className="text-center py-4 text-muted">
+                    <i className="fas fa-spinner fa-spin me-2" /> Loading saved journeys from database...
+                  </div>
+                ) : trips.length === 0 ? (
+                  <div className="text-center py-4 text-muted">
+                    <i className="fas fa-bookmark fa-2x mb-2 text-secondary opacity-50 d-block" />
+                    <h6 className="fw-bold text-dark">No Saved Trips Found</h6>
+                    <p className="small text-muted mb-0">
+                      Plan a journey in the Route Planner and click <strong>&ldquo;Save Trip&rdquo;</strong> to bookmark it!
+                    </p>
+                  </div>
+                ) : (
+                  trips.map((trip) => (
+                    <div
+                      key={trip._id}
+                      className="p-3 border rounded-3 mb-2 bg-light d-flex justify-content-between align-items-center flex-wrap gap-2"
+                    >
+                      <div style={{ flex: '1 1 260px' }}>
+                        <h6 className="fw-bold mb-1 text-primary">
+                          <i className="fas fa-map-marker-alt me-1" /> {trip.title}
+                        </h6>
+                        <small className="text-muted d-block">
+                          {(trip.stops?.length || 0) + 2} places &bull; {Number(trip.distanceKm).toFixed(1)} km &bull; ₹
+                          {Number(trip.totalCost).toFixed(2)} &bull;{' '}
+                          <span className="badge bg-secondary-subtle text-dark border text-uppercase">
+                            {trip.fuelType || 'CNG'}
+                          </span>
+                          {trip.attachment && (
+                            <span className="badge bg-success-subtle text-success border ms-1">
+                              <i className="fas fa-paperclip me-1" /> Receipt
+                            </span>
+                          )}
+                        </small>
+                        {trip.notes && (
+                          <div className="small text-muted mt-1">
+                            <strong>Notes:</strong> {trip.notes}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="d-flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => {
+                            onClose();
+                            onLoadTrip(trip);
+                          }}
+                        >
+                          <i className="fas fa-external-link-alt me-1" /> Load
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-secondary"
+                          onClick={() => {
+                            setEditingTrip(trip);
+                            setEditTitle(trip.title || '');
+                            setEditNotes(trip.notes || '');
+                          }}
+                        >
+                          <i className="fas fa-edit" />
+                        </button>
+                        <label className="btn btn-sm btn-outline-primary mb-0" title="Upload Receipt">
+                          <i className="fas fa-upload" />
+                          <input
+                            type="file"
+                            accept=".jpg,.jpeg,.png,.webp,.pdf"
+                            hidden
+                            disabled={uploadingId === trip._id}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) handleUploadReceipt(trip._id, file);
+                            }}
+                          />
+                        </label>
+                        {trip.attachment && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-success"
+                            title="View Private Receipt"
+                            onClick={() => handleViewReceipt(trip)}
+                          >
+                            <i className="fas fa-eye" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger"
+                          onClick={() => handleDelete(trip)}
+                        >
+                          <i className="fas fa-trash" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+
+                {pages > 1 && (
+                  <div className="d-flex justify-content-center align-items-center gap-2 mt-3">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </button>
+                    <span className="small font-monospace">Page {page} of {pages}</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      disabled={page >= pages}
+                      onClick={() => setPage((p) => Math.min(pages, p + 1))}
+                    >
+                      Next
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
 
-      {loading ? (
-        <div className="text-center py-5 text-muted">
-          <div className="spinner-border spinner-border-sm me-2" /> Loading trips...
-        </div>
-      ) : trips.length === 0 ? (
-        <div className="card border p-5 text-center text-muted">
-          No saved trips found. Calculate a route in the Route Planner and click <strong>Save Trip</strong>.
-        </div>
-      ) : (
-        <div className="d-flex flex-column gap-3">
-          {trips.map((trip) => (
-            <div className="card border shadow-sm" key={trip._id}>
-              <div className="card-body d-flex justify-content-between align-items-start flex-wrap gap-3">
-                <div style={{ minWidth: 240, flex: '1 1 320px' }}>
-                  <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
-                    <h6 className="fw-bold text-primary mb-0">{trip.title}</h6>
-                    <span className="badge bg-secondary-subtle text-dark border text-uppercase">
-                      {trip.fuelType}
-                    </span>
-                    {trip.attachment && (
-                      <span className="badge bg-success-subtle text-success border">
-                        <i className="fas fa-paperclip me-1" /> Private Receipt
-                      </span>
-                    )}
-                  </div>
-                  <div className="small text-muted mb-1">
-                    {trip.origin?.name} →{' '}
-                    {trip.stops?.length ? `${trip.stops.map((s) => s.name).join(' → ')} → ` : ''}
-                    {trip.destination?.name}
-                  </div>
-                  <div className="small font-monospace">
-                    <strong>{Number(trip.distanceKm).toFixed(1)} km</strong> &bull;{' '}
-                    <strong>₹{Number(trip.totalCost).toFixed(2)}</strong>
-                    {trip.comparison?.savingsVsPetrol !== undefined && (
-                      <span className="text-success ms-2">
-                        (CNG saves ₹{Number(trip.comparison.savingsVsPetrol).toFixed(2)})
-                      </span>
-                    )}
-                  </div>
-                  {trip.notes && (
-                    <div className="small text-muted mt-2 p-2 rounded bg-light border">
-                      <strong>Notes:</strong> {trip.notes}
-                    </div>
-                  )}
-                </div>
-
-                <div className="d-flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={() => onLoadTrip(trip)}
-                  >
-                    <i className="fas fa-route me-1" /> Load
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-secondary"
-                    onClick={() => openEdit(trip)}
-                  >
-                    <i className="fas fa-edit me-1" /> Edit
-                  </button>
-                  <label className="btn btn-sm btn-outline-primary mb-0">
-                    <i className="fas fa-upload me-1" />
-                    {uploadingId === trip._id ? 'Uploading...' : trip.attachment ? 'Replace Receipt' : 'Upload Receipt'}
-                    <input
-                      type="file"
-                      accept=".jpg,.jpeg,.png,.webp,.pdf"
-                      hidden
-                      disabled={uploadingId === trip._id}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        if (file) handleUploadReceipt(trip._id, file);
-                      }}
-                    />
-                  </label>
-                  {trip.attachment && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline-success"
-                      onClick={() => handleViewReceipt(trip)}
-                    >
-                      <i className="fas fa-eye me-1" /> View Receipt
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-danger"
-                    onClick={() => handleDelete(trip)}
-                    aria-label={`Delete ${trip.title}`}
-                  >
-                    <i className="fas fa-trash" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {pages > 1 && (
-        <div className="d-flex justify-content-center align-items-center gap-2 mt-4">
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-secondary"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-          >
-            Previous
-          </button>
-          <span className="small font-monospace">
-            Page {page} of {pages}
-          </span>
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-secondary"
-            disabled={page >= pages}
-            onClick={() => setPage((p) => Math.min(pages, p + 1))}
-          >
-            Next
-          </button>
-        </div>
-      )}
-
-      {/* Edit Trip Modal */}
       {editingTrip && (
         <div
           className="modal d-block"
           tabIndex="-1"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.6)', zIndex: 1080 }}
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.5)', zIndex: 1090 }}
           onClick={() => setEditingTrip(null)}
         >
           <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
             <form className="modal-content" onSubmit={handleSaveEdit}>
               <div className="modal-header">
-                <h5 className="modal-title fw-bold">Edit Saved Trip</h5>
+                <h6 className="modal-title fw-bold">Edit Trip</h6>
                 <button type="button" className="btn-close" onClick={() => setEditingTrip(null)} />
               </div>
               <div className="modal-body">
-                <div className="mb-3">
+                <div className="mb-2">
                   <label className="form-label small fw-semibold">Title</label>
                   <input
                     type="text"
-                    className="form-control"
+                    className="form-control form-control-sm"
                     maxLength={120}
                     required
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                   />
                 </div>
-                <div className="mb-0">
+                <div>
                   <label className="form-label small fw-semibold">Notes</label>
                   <textarea
-                    className="form-control"
+                    className="form-control form-control-sm"
                     rows="3"
                     maxLength={500}
                     value={editNotes}
@@ -328,11 +333,11 @@ export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTri
                 </div>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-outline-secondary" onClick={() => setEditingTrip(null)}>
+                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setEditingTrip(null)}>
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary" disabled={savingEdit}>
-                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                <button type="submit" className="btn btn-sm btn-primary" disabled={savingEdit}>
+                  {savingEdit ? 'Saving...' : 'Save'}
                 </button>
               </div>
             </form>
@@ -340,18 +345,17 @@ export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTri
         </div>
       )}
 
-      {/* Private Receipt Preview Modal */}
       {receiptPreview && (
         <div
           className="modal d-block"
           tabIndex="-1"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.7)', zIndex: 1085 }}
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)', zIndex: 1095 }}
           onClick={closeReceiptPreview}
         >
           <div className="modal-dialog modal-lg modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content">
               <div className="modal-header">
-                <h5 className="modal-title fw-bold">Receipt: {receiptPreview.title}</h5>
+                <h6 className="modal-title fw-bold">Private Receipt: {receiptPreview.title}</h6>
                 <button type="button" className="btn-close" onClick={closeReceiptPreview} />
               </div>
               <div className="modal-body text-center">
@@ -359,14 +363,14 @@ export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTri
                   <iframe
                     src={receiptPreview.blobUrl}
                     title={receiptPreview.title}
-                    style={{ width: '100%', height: 480, border: 'none' }}
+                    style={{ width: '100%', height: 460, border: 'none' }}
                   />
                 ) : (
                   <img
                     src={receiptPreview.blobUrl}
                     alt={`Receipt for ${receiptPreview.title}`}
                     className="img-fluid rounded border"
-                    style={{ maxHeight: 480 }}
+                    style={{ maxHeight: 460 }}
                   />
                 )}
               </div>
@@ -374,6 +378,6 @@ export default function SavedTripsSection({ refreshKey, onCountChange, onLoadTri
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 }

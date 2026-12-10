@@ -6,6 +6,7 @@ import '@fortawesome/fontawesome-free/css/all.min.css';
 import 'leaflet/dist/leaflet.css';
 import './styles/base.css';
 import './styles/animations.css';
+import './styles/auth.css';
 import './styles/navbar.css';
 import './styles/planner.css';
 import './styles/sections.css';

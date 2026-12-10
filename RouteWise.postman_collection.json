@@ -70,7 +70,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Rajesh Pilot\",\n  \"email\": \"rajesh.pilot@example.com\",\n  \"password\": \"highway2026\",\n  \"fuelPreference\": \"cng\",\n  \"vehicleMileage\": 26\n}"
+              "raw": "{\n  \"name\": \"Rajesh Pilot\",\n  \"email\": \"rajesh.pilot@example.com\",\n  \"password\": \"RouteWisePilot#2026\",\n  \"fuelPreference\": \"cng\",\n  \"vehicleMileage\": 26\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/auth/register",
@@ -111,7 +111,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"driver@routewise.in\",\n  \"password\": \"password123\"\n}"
+              "raw": "{\n  \"email\": \"rajesh.pilot@example.com\",\n  \"password\": \"RouteWisePilot#2026\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/auth/login",

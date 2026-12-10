@@ -3,18 +3,24 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
-const TOPICS = ['Feature Suggestion', 'Fuel Rate Update', 'Bug Report', 'General Inquiry'];
+const TOPICS = [
+  { label: '💡 Feature Idea', value: '✨ Feature Suggestion' },
+  { label: '⛽ Rate Update', value: '⛽ City Fuel Rate Update' },
+  { label: '🛣️ Route Suggestion', value: '🛣️ Highway Route Suggestion' },
+  { label: '🐞 Bug Report', value: '🐞 Report a Bug / Issue' }
+];
 
-export default function FeedbackSection() {
+export default function FeedbackSection({ totalCitiesCount }) {
   const { user } = useAuth();
   const { showToast } = useToast();
 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
-  const [topic, setTopic] = useState(TOPICS[0]);
-  const [subject, setSubject] = useState('');
+  const [topic, setTopic] = useState(TOPICS[0].value);
+  const [subject, setSubject] = useState(TOPICS[0].value);
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -27,8 +33,7 @@ export default function FeedbackSection() {
         subject: subject.trim(),
         message: message.trim()
       });
-      showToast(`Feedback received (#${String(res.feedbackId).slice(-6)})!`, 'success');
-      setSubject('');
+      showToast(`Message received! Feedback Reference: #${String(res.feedbackId).slice(-6)}`, 'success');
       setMessage('');
     } catch (err) {
       showToast(err.message || 'Failed to submit feedback.', 'error');
@@ -40,90 +45,216 @@ export default function FeedbackSection() {
   const handleCopyEmail = async () => {
     try {
       await navigator.clipboard.writeText('support@routewise.in');
-      showToast('Copied support@routewise.in', 'success');
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+      showToast('Email address (support@routewise.in) copied to clipboard!', 'success');
     } catch {
       showToast('support@routewise.in', 'info');
     }
   };
 
   return (
-    <section className="mb-5">
-      <div className="row g-4">
-        <div className="col-lg-5">
-          <div className="card border shadow-sm h-100">
-            <div className="card-body p-4">
-              <h5 className="fw-bold mb-3">About RouteWise</h5>
-              <p className="text-muted small">
-                RouteWise is a full-stack React, Node.js, Express, and MongoDB application that optimizes multi-stop
-                Indian road itineraries and compares Petrol, Diesel, and CNG economics with CO₂ impact tracking.
-              </p>
-              <ul className="small text-muted ps-3 mb-4">
-                <li>OSRM highway routing + Haversine 2-opt stop-order optimizer</li>
-                <li>Server-side cost recalculation &amp; strict ownership access control</li>
-                <li>Helmet CSP, Zod input validation, rate limiting, and private receipt storage</li>
-              </ul>
-              <div className="p-3 rounded-3 bg-light border d-flex justify-content-between align-items-center">
-                <div>
-                  <div className="small text-muted">Support Email</div>
-                  <strong className="font-monospace small">support@routewise.in</strong>
-                </div>
-                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={handleCopyEmail}>
-                  <i className="fas fa-copy me-1" /> Copy
-                </button>
+    <section id="view-about" className="tab-view-container active-tab">
+      <div className="about-hero-card mb-4 animate-fade-in">
+        <div className="row align-items-center g-4">
+          <div className="col-lg-3 text-center">
+            <div className="dev-avatar-large">
+              <i className="fas fa-route" />
+            </div>
+          </div>
+          <div className="col-lg-9">
+            <div className="d-flex flex-wrap gap-2 mb-2">
+              <span className="badge bg-success bg-opacity-25 text-white px-3 py-1 rounded-pill border border-success border-opacity-50 fw-semibold">
+                <i className="fas fa-heart text-danger me-1" /> Built for Indian Commuters &amp; Travelers
+              </span>
+              <span className="badge bg-info bg-opacity-25 text-white px-3 py-1 rounded-pill border border-info border-opacity-50 fw-semibold">
+                <i className="fas fa-bolt text-warning me-1" /> React + Express + MongoDB
+              </span>
+            </div>
+            <h2 className="fw-bold mb-2 text-white">About RouteWise &amp; The Mission</h2>
+            <p className="text-light opacity-90 mb-3 fs-6" style={{ maxWidth: 750 }}>
+              RouteWise was created with a clear purpose: to help everyday drivers, commuters, and road-trippers across India navigate highways effortlessly and make smart, money-saving fuel choices.
+            </p>
+            <div className="d-flex flex-wrap gap-3 pt-1">
+              <div className="about-stat-chip">
+                <span className="about-stat-num">{totalCitiesCount.toLocaleString('en-IN')}</span>
+                <span className="about-stat-txt">Cities Indexed</span>
+              </div>
+              <div className="about-stat-chip">
+                <span className="about-stat-num">3</span>
+                <span className="about-stat-txt">Fuel Types</span>
+              </div>
+              <div className="about-stat-chip">
+                <span className="about-stat-num">OSRM</span>
+                <span className="about-stat-txt">Live Road Routing</span>
               </div>
             </div>
           </div>
         </div>
+      </div>
 
-        <div className="col-lg-7">
-          <div className="card border shadow-sm h-100">
-            <div className="card-body p-4">
-              <h5 className="fw-bold mb-3">Send Feedback</h5>
+      {/* 4 Value Pillars */}
+      <div className="row g-3 mb-4">
+        <div className="col-md-6 col-lg-3">
+          <div className="glass-card p-3 h-100 feature-pillar-card pillar-blue animate-fade-in">
+            <div className="feature-pillar-icon icon-blue mb-2">
+              <i className="fas fa-map-marked-alt" />
+            </div>
+            <h6 className="fw-bold text-dark mb-1">Pan-India Routes</h6>
+            <p className="text-muted small mb-0">
+              Door-to-door road distance calculations across 4,000+ Indian cities and highway stops.
+            </p>
+          </div>
+        </div>
+        <div className="col-md-6 col-lg-3">
+          <div className="glass-card p-3 h-100 feature-pillar-card pillar-emerald animate-fade-in" style={{ animationDelay: '0.05s' }}>
+            <div className="feature-pillar-icon icon-emerald mb-2">
+              <i className="fas fa-balance-scale" />
+            </div>
+            <h6 className="fw-bold text-dark mb-1">Multi-Fuel Comparison</h6>
+            <p className="text-muted small mb-0">
+              Instant side-by-side fuel required (Litres/kg) and total expenditure for Petrol, Diesel &amp; CNG.
+            </p>
+          </div>
+        </div>
+        <div className="col-md-6 col-lg-3">
+          <div className="glass-card p-3 h-100 feature-pillar-card pillar-amber animate-fade-in" style={{ animationDelay: '0.1s' }}>
+            <div className="feature-pillar-icon icon-amber mb-2">
+              <i className="fas fa-piggy-bank" />
+            </div>
+            <h6 className="fw-bold text-dark mb-1">Commute Savings</h6>
+            <p className="text-muted small mb-0">
+              Calculate daily, monthly, and yearly savings to optimize regular office and family travel budgets.
+            </p>
+          </div>
+        </div>
+        <div className="col-md-6 col-lg-3">
+          <div className="glass-card p-3 h-100 feature-pillar-card pillar-cyan animate-fade-in" style={{ animationDelay: '0.15s' }}>
+            <div className="feature-pillar-icon icon-cyan mb-2">
+              <i className="fas fa-leaf" />
+            </div>
+            <h6 className="fw-bold text-dark mb-1">Eco &amp; Budget Friendly</h6>
+            <p className="text-muted small mb-0">
+              Explore cleaner CNG travel alternatives that reduce both carbon emissions and fuel costs.
+            </p>
+          </div>
+        </div>
+      </div>
 
-              <div className="d-flex flex-wrap gap-2 mb-3">
-                {TOPICS.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    className={`btn btn-sm ${topic === t ? 'btn-primary' : 'btn-outline-secondary'}`}
-                    onClick={() => {
-                      setTopic(t);
-                      if (!subject) setSubject(t);
-                    }}
-                  >
-                    {t}
-                  </button>
-                ))}
+      {/* Story & Contact Form */}
+      <div className="glass-card p-4 contact-interactive-wrapper">
+        <div className="row g-4 align-items-stretch">
+          <div className="col-lg-5">
+            <div className="p-4 bg-light rounded-3 border h-100 creator-note-panel d-flex flex-column justify-content-between">
+              <div>
+                <span className="section-tag mb-2 d-inline-block">
+                  <i className="fas fa-user-circle text-primary me-1" /> Creator&apos;s Note
+                </span>
+                <h4 className="fw-bold text-dark mb-2">Why I Built RouteWise</h4>
+                <p className="text-muted small mb-4">
+                  Traveling across India&apos;s highways is always an adventure, but unpredictable fuel costs often catch travelers off guard. RouteWise was designed as a simple, powerful companion for every driver—from daily city commuters to long-distance highway explorers.
+                </p>
               </div>
 
-              <form onSubmit={handleSubmit}>
-                <div className="row g-2 mb-3">
-                  <div className="col-md-6">
-                    <label className="form-label small fw-semibold">Name</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      maxLength={80}
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </div>
-                  <div className="col-md-6">
-                    <label className="form-label small fw-semibold">Email</label>
-                    <input
-                      type="email"
-                      className="form-control"
-                      maxLength={254}
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
+              <div>
+                <div className="p-3 bg-white support-box-interactive rounded-3 border mb-4">
+                  <div className="d-flex align-items-center justify-content-between">
+                    <div className="d-flex align-items-center gap-3">
+                      <div className="brand-icon-wrapper support-avatar-glow" style={{ width: 44, height: 44, flexShrink: 0 }}>
+                        <i className="fas fa-headset text-white" />
+                      </div>
+                      <div>
+                        <div className="small text-muted fw-semibold">Community Support &amp; Help</div>
+                        <strong className="text-dark support-email-text">support@routewise.in</strong>
+                      </div>
+                    </div>
+                    <button type="button" className="btn-copy-email" onClick={handleCopyEmail} title="Copy email address">
+                      <i className={`fas ${copied ? 'fa-check text-success' : 'fa-copy'}`} />
+                    </button>
                   </div>
                 </div>
 
+                <div>
+                  <div className="small text-muted fw-semibold mb-2">Connect with Developer:</div>
+                  <div className="d-flex align-items-center gap-2">
+                    <a href="https://github.com" target="_blank" rel="noreferrer" className="social-icon-btn social-github" title="GitHub">
+                      <i className="fab fa-github" />
+                    </a>
+                    <a href="https://linkedin.com" target="_blank" rel="noreferrer" className="social-icon-btn social-linkedin" title="LinkedIn">
+                      <i className="fab fa-linkedin-in" />
+                    </a>
+                    <a href="mailto:support@routewise.in" className="social-icon-btn social-email" title="Email Us">
+                      <i className="fas fa-envelope" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="col-lg-7">
+            <div className="p-4 bg-light rounded-3 border h-100 contact-form-container">
+              <h5 className="fw-bold text-dark mb-1">
+                <i className="fas fa-paper-plane text-primary me-2" />Send Feedback or Suggestion
+              </h5>
+              <p className="text-muted small mb-3">
+                Select a topic below to quickly fill your subject or type your customized message.
+              </p>
+
+              <div className="mb-3">
+                <label className="form-label small fw-bold text-muted mb-1 d-block">Quick Topic:</label>
+                <div className="d-flex flex-wrap gap-2">
+                  {TOPICS.map((t) => (
+                    <button
+                      key={t.value}
+                      type="button"
+                      className={`topic-chip ${topic === t.value ? 'active' : ''}`}
+                      onClick={() => {
+                        setTopic(t.value);
+                        setSubject(t.value);
+                      }}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <form onSubmit={handleSubmit}>
+                <div className="row g-3 mb-3">
+                  <div className="col-sm-6">
+                    <label className="form-label small fw-semibold text-muted">Your Name</label>
+                    <div className="input-icon-wrap">
+                      <i className="fas fa-user input-icon-inner" />
+                      <input
+                        type="text"
+                        className="form-control ps-4"
+                        placeholder="Rajesh Kumar"
+                        maxLength={80}
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <label className="form-label small fw-semibold text-muted">Your Email</label>
+                    <div className="input-icon-wrap">
+                      <i className="fas fa-envelope input-icon-inner" />
+                      <input
+                        type="email"
+                        className="form-control ps-4"
+                        placeholder="rajesh@example.com"
+                        maxLength={254}
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
                 <div className="mb-3">
-                  <label className="form-label small fw-semibold">Subject</label>
+                  <label className="form-label small fw-semibold text-muted">Subject</label>
                   <input
                     type="text"
                     className="form-control"
@@ -133,25 +264,24 @@ export default function FeedbackSection() {
                     onChange={(e) => setSubject(e.target.value)}
                   />
                 </div>
-
                 <div className="mb-3">
-                  <div className="d-flex justify-content-between">
-                    <label className="form-label small fw-semibold">Message</label>
-                    <small className="text-muted">{message.length} / 2000</small>
+                  <div className="d-flex justify-content-between align-items-center mb-1">
+                    <label className="form-label small fw-semibold text-muted mb-0">Your Message</label>
+                    <span className="text-muted small">{message.length} / 500</span>
                   </div>
                   <textarea
                     className="form-control"
-                    rows="4"
-                    maxLength={2000}
+                    rows="3"
+                    maxLength={500}
+                    placeholder="Tell us how we can make RouteWise even more useful for your journeys..."
                     required
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                   />
                 </div>
-
-                <button type="submit" className="btn btn-primary px-4" disabled={submitting}>
+                <button type="submit" className="btn btn-primary-custom w-100 py-2 contact-interactive-btn" disabled={submitting}>
                   <i className="fas fa-paper-plane me-2" />
-                  {submitting ? 'Submitting...' : 'Submit Feedback'}
+                  {submitting ? 'Submitting to Server...' : 'Send Message'}
                 </button>
               </form>
             </div>
