@@ -26,6 +26,17 @@ const DEFAULT_CITY_RATES = [
     { city: "Kochi",       state: "Kerala",         petrol: 105.72, diesel: 94.66, cng: 83.00, trend: "Stable" }
 ];
 
+/**
+ * Filters a list of city fuel rate records by city or state substring.
+ */
+function filterRatesByQuery(rates, rawSearch) {
+    if (!rawSearch) return rates;
+    const lower = rawSearch.toLowerCase();
+    return rates.filter(
+        r => r.city.toLowerCase().includes(lower) || r.state.toLowerCase().includes(lower)
+    );
+}
+
 // @desc    Get all city fuel rates
 // @route   GET /api/fuel-rates
 // @access  Public
@@ -47,19 +58,15 @@ async function getFuelRates(req, res, next) {
             } : {};
             rates = await FuelRate.find(query).sort({ city: 1 }).populate('updatedBy', 'name');
 
-            // If DB collection is empty, return default reference data
+            // Only fall back to reference defaults if the DB collection has not been seeded yet
             if (!rates || rates.length === 0) {
-                rates = DEFAULT_CITY_RATES;
+                const totalDocs = await FuelRate.estimatedDocumentCount();
+                if (totalDocs === 0) {
+                    rates = filterRatesByQuery(DEFAULT_CITY_RATES, rawSearch);
+                }
             }
         } else {
-            rates = DEFAULT_CITY_RATES;
-            if (rawSearch) {
-                const lower = rawSearch.toLowerCase();
-                rates = rates.filter(r =>
-                    r.city.toLowerCase().includes(lower) ||
-                    r.state.toLowerCase().includes(lower)
-                );
-            }
+            rates = filterRatesByQuery(DEFAULT_CITY_RATES, rawSearch);
         }
 
         res.status(200).json({
