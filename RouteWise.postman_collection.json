@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7832a812-4291-4cf1-8c44-b892a0194e82",
     "name": "RouteWise Full-Stack REST API Collection",
-    "description": "Comprehensive Postman test collection for RouteWise Vehicle Route & Multi-Fuel Cost Optimizer.\nCovers Health Check, Authentication, Profile & Avatar Upload, Saved Trips CRUD, City Fuel Rates, GIS City Streams, Route Calculations, Feedback, and Academic Syllabus Demos.",
+    "description": "Comprehensive Postman test collection for RouteWise Vehicle Route & Multi-Fuel Cost Optimizer.\nCovers Health Check, Authentication, Profile & Avatar Upload, Saved Trips CRUD, City Fuel Rates, GIS City Streams, Route Calculations, and Community Feedback.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -482,83 +482,6 @@
           ]
         }
       }
-    },
-    {
-      "name": "8. Academic Syllabus Demos",
-      "item": [
-        {
-          "name": "Node.js & V8 Runtime Inspector",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/demo/node-info",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "demo",
-                "node-info"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Async Programming Comparison",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/demo/async-comparison",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "demo",
-                "async-comparison"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Node.js Streams & Buffers",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/demo/streams-buffers",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "demo",
-                "streams-buffers"
-              ]
-            }
-          }
-        },
-        {
-          "name": "EventEmitter Live Probe",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/demo/event-emitter",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "demo",
-                "event-emitter"
-              ]
-            }
-          }
-        }
-      ]
     }
   ]
 }

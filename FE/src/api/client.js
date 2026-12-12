@@ -103,8 +103,5 @@ export const api = {
   },
   feedback: {
     submit: (payload) => request('/api/feedback', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  demo: {
-    run: (endpoint) => request(`/api/demo/${encodeURIComponent(endpoint)}`)
   }
 };

@@ -29,7 +29,6 @@ async function startServer() {
         console.log(`[Server] Express server running in ${NODE_ENV} mode on http://localhost:${PORT}`);
         console.log(`[Server] Web Application: http://localhost:${PORT}`);
         console.log(`[Server] API Health Check: http://localhost:${PORT}/api/health`);
-        console.log(`[Server] Academic Syllabus Demo: http://localhost:${PORT}/api/demo/node-info`);
     });
 
     // 2. Connect to MongoDB in the background without blocking server startup

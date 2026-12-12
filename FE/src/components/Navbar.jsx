@@ -6,7 +6,6 @@ export default function Navbar({
   onNavigate,
   savedCount,
   onOpenSavedModal,
-  onOpenSyllabus,
   onOpenProfile
 }) {
   const { user, openAuthModal, logout } = useAuth();
@@ -90,24 +89,6 @@ export default function Navbar({
                 onClick={(e) => handleNavClick(e, 'about')}
               >
                 <i className="fas fa-user-circle nav-icon-cyan" /> <span>About Me</span>
-              </a>
-            </li>
-            <li className="nav-item">
-              <a
-                className="nav-link nav-link-syllabus"
-                href="#syllabus"
-                id="nav-btn-syllabus"
-                title="Academic Syllabus Demonstration Hub"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onOpenSyllabus();
-                }}
-              >
-                <i className="fas fa-graduation-cap text-warning" />{' '}
-                <span className="badge bg-warning text-dark me-1" style={{ fontSize: '10px' }}>
-                  PROBE
-                </span>
-                <span>Syllabus Hub</span>
               </a>
             </li>
           </ul>

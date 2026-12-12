@@ -14,7 +14,6 @@ import FeedbackSection from './components/FeedbackSection';
 import Footer from './components/Footer';
 import AuthModal from './components/AuthModal';
 import ProfileModal from './components/ProfileModal';
-import SyllabusModal from './components/SyllabusModal';
 
 const SECTIONS = ['optimizer', 'comparison', 'rates', 'about'];
 
@@ -33,7 +32,6 @@ function RouteWiseShell() {
   const [cityPriceTrigger, setCityPriceTrigger] = useState(null);
   const [savedModalOpen, setSavedModalOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [syllabusOpen, setSyllabusOpen] = useState(false);
 
   useEffect(() => {
     api.health()
@@ -131,7 +129,6 @@ function RouteWiseShell() {
         onNavigate={navigateToSection}
         savedCount={savedCount}
         onOpenSavedModal={() => setSavedModalOpen(true)}
-        onOpenSyllabus={() => setSyllabusOpen(true)}
         onOpenProfile={() => setProfileOpen(true)}
       />
 
@@ -174,7 +171,6 @@ function RouteWiseShell() {
 
       <AuthModal onAuthSuccess={() => setSavedRefreshKey((k) => k + 1)} />
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
-      <SyllabusModal open={syllabusOpen} onClose={() => setSyllabusOpen(false)} />
     </div>
   );
 }

@@ -97,7 +97,6 @@ async function runTests() {
         const healthRes = await request(app).get('/api/health');
         assert(healthRes.status === 200, 'GET /api/health returns 200 OK');
         assert(healthRes.body.success === true, 'GET /api/health body.success is true');
-        assert(Array.isArray(healthRes.body.syllabusTopics), 'GET /api/health exposes syllabus topics array');
 
         const rootRes = await request(app).get('/');
         assert(
@@ -106,32 +105,9 @@ async function runTests() {
         );
 
         // ----------------------------------------------------
-        // 2. Academic Syllabus Demo Endpoints
+        // 2. Indian Cities GIS Endpoints
         // ----------------------------------------------------
-        console.log(`\n${yellow}2. Academic Syllabus Demonstrations:${reset}`);
-        const nodeInfoRes = await request(app).get('/api/demo/node-info');
-        assert(nodeInfoRes.status === 200, 'GET /api/demo/node-info returns 200 OK');
-        assert(nodeInfoRes.body.v8Version !== undefined, 'Node info includes V8 engine version');
-        assert(nodeInfoRes.body.memoryUsage && nodeInfoRes.body.memoryUsage.heapUsedMB > 0, 'Node info includes V8 heap memory stats');
-        assert(Array.isArray(nodeInfoRes.body.eventLoopExplanation.phases), 'Node info explains Event Loop 6 phases');
-
-        const asyncRes = await request(app).get('/api/demo/async-comparison');
-        assert(asyncRes.status === 200, 'GET /api/demo/async-comparison returns 200 OK');
-        assert(asyncRes.body.steps && asyncRes.body.steps.length === 3, 'Async demo compares Callbacks, Promises, and Async/Await');
-
-        const streamRes = await request(app).get('/api/demo/streams-buffers');
-        assert(streamRes.status === 200, 'GET /api/demo/streams-buffers returns 200 OK');
-        assert(streamRes.body.bufferDemo.isMatch === true, 'Buffer encoding/decoding verification passes');
-        assert(streamRes.body.streamDemo.chunksProcessed > 0, 'Stream chunk processing succeeds');
-
-        const eventRes = await request(app).get('/api/demo/event-emitter');
-        assert(eventRes.status === 200, 'GET /api/demo/event-emitter returns 200 OK');
-        assert(eventRes.body.eventCaptured === true, 'EventEmitter custom event caught by listener');
-
-        // ----------------------------------------------------
-        // 3. Indian Cities GIS Endpoints
-        // ----------------------------------------------------
-        console.log(`\n${yellow}3. Indian Cities GIS Endpoints:${reset}`);
+        console.log(`\n${yellow}2. Indian Cities GIS Endpoints:${reset}`);
         const citiesRes = await request(app).get('/api/cities?q=delhi&limit=5');
         assert(citiesRes.status === 200, 'GET /api/cities?q=delhi returns 200 OK');
         assert(Array.isArray(citiesRes.body.cities) && citiesRes.body.cities.length > 0, 'Cities search returns matching results');

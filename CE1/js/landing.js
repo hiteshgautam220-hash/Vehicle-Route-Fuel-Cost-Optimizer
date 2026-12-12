@@ -135,25 +135,11 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 
 // ── Init Landing Sequence ───────────────────────────────────────────
 window.initLandingSequence = function () {
-    const mapContainer = document.getElementById('hero-map-container');
-    
-    // If container is not visible yet, retry after display:block is set
-    if (!mapContainer || mapContainer.offsetHeight === 0 || mapContainer.offsetWidth === 0) {
-        setTimeout(window.initLandingSequence, 150);
-        return;
-    }
-
-    if (landingInitDone) {
-        if (heroMap) {
-            heroMap.invalidateSize();
-            const bounds = L.latLngBounds(HERO_ROUTE_COORDS);
-            heroMap.fitBounds(bounds, { padding: [30, 30] });
-        }
-        return;
-    }
+    if (landingInitDone) return;
     landingInitDone = true;
 
-    if (typeof L !== 'undefined') {
+    const mapContainer = document.getElementById('hero-map-container');
+    if (mapContainer && typeof L !== 'undefined') {
         heroMap = L.map('hero-map-container', {
             zoomControl: false,
             attributionControl: false,
@@ -172,13 +158,6 @@ window.initLandingSequence = function () {
         const bounds = L.latLngBounds(HERO_ROUTE_COORDS);
         heroMap.fitBounds(bounds, { padding: [30, 30] });
 
-        setTimeout(() => {
-            if (heroMap) {
-                heroMap.invalidateSize();
-                heroMap.fitBounds(bounds, { padding: [30, 30] });
-            }
-        }, 200);
-
         if (reduceMotion) {
             renderHeroStatic();
         } else {
@@ -187,33 +166,10 @@ window.initLandingSequence = function () {
     }
 
     // Initialize interactive widgets and scroll observers
-    // Immediately set baseline proof figures and hero headline prices
-    revealAllProofFigures();
-    const pEl = document.getElementById('hero-h1-petrol');
-    if (pEl) pEl.textContent = '₹6.31';
-    const cEl = document.getElementById('hero-h1-cng');
-    if (cEl) cEl.textContent = '₹3.00';
-
-    // Initialize interactive widgets and scroll observers
     initInteractiveHowSimulator();
     setupScrollReveals();
     setup3DCardTilt();
 };
-
-// Auto-run landing sequence as soon as script/DOM loads
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-        if (typeof window.initLandingSequence === 'function') {
-            window.initLandingSequence();
-        }
-    });
-} else {
-    setTimeout(() => {
-        if (typeof window.initLandingSequence === 'function') {
-            window.initLandingSequence();
-        }
-    }, 50);
-}
 
 // ── Static render (reduced motion) ──────────────────────────────────
 function renderHeroStatic() {

@@ -146,7 +146,7 @@
                             <label class="form-label small fw-semibold text-muted">Email or Username</label>
                             <div class="input-group">
                                 <span class="input-group-text bg-white"><i class="fas fa-envelope text-muted"></i></span>
-                                <input type="text" class="form-control border-start-0" id="gateway-signin-email" placeholder="driver@example.com" required>
+                                <input type="text" class="form-control border-start-0" id="gateway-signin-email" placeholder="driver@example.com" value="driver@routewise.in" required>
                             </div>
                         </div>
 
@@ -154,7 +154,7 @@
                             <label class="form-label small fw-semibold text-muted">Password</label>
                             <div class="input-group">
                                 <span class="input-group-text bg-white"><i class="fas fa-lock text-muted"></i></span>
-                                <input type="password" class="form-control border-start-0" id="gateway-signin-password" placeholder="••••••••" required>
+                                <input type="password" class="form-control border-start-0" id="gateway-signin-password" placeholder="••••••••" value="password123" required>
                             </div>
                         </div>
 
@@ -174,6 +174,18 @@
                             <button type="button" class="btn btn-outline-secondary w-100 py-2 rounded-pill fw-semibold" onclick="hideAuthGateway(); enterGuestMode();">
                                 <i class="fas fa-user-clock me-2"></i> Continue as Guest (Explore Features)
                             </button>
+                        </div>
+
+                        <div class="p-3 bg-light rounded-3 border text-center">
+                            <span class="text-muted small d-block mb-2 fw-semibold">⚡ Quick 1-Click Instant Logins:</span>
+                            <div class="d-flex justify-content-center gap-2 flex-wrap">
+                                <button type="button" class="btn btn-sm btn-outline-success rounded-pill fw-semibold px-3" id="btn-quick-cng-driver">
+                                    🚗 CNG Driver (25 km/kg)
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill fw-semibold px-3" id="btn-quick-fleet-mgr">
+                                    🚚 Fleet Manager (Diesel)
+                                </button>
+                            </div>
                         </div>
                     </form>
 
@@ -275,11 +287,6 @@
                         <li class="nav-item">
                             <a class="nav-link nav-link-about" href="#about" id="nav-btn-about">
                                 <i class="fas fa-user-circle nav-icon-cyan"></i> <span>About Me</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link nav-link-syllabus" href="#" onclick="openSyllabusExplorerModal()" id="nav-btn-syllabus" title="Academic Syllabus Demonstration Hub">
-                                <i class="fas fa-graduation-cap text-warning"></i> <span class="badge bg-warning text-dark me-1" style="font-size:10px;">PROBE</span><span>Syllabus Hub</span>
                             </a>
                         </li>
                     </ul>
@@ -389,6 +396,10 @@
                             <div class="proof-cell">
                                 <div class="proof-figure" id="proof-fig-metros" data-value="15" data-integer="true">0</div>
                                 <div class="proof-label">Metro Rate References</div>
+                            </div>
+                            <div class="proof-cell">
+                                <div class="proof-figure" id="proof-fig-keys" data-value="0" data-integer="true">0</div>
+                                <div class="proof-label">API Keys</div>
                             </div>
                             <div class="proof-cell">
                                 <div class="proof-figure" id="proof-fig-browser" data-value="100" data-suffix="%" data-integer="true">0</div>
@@ -1778,7 +1789,6 @@
     
     <!-- RouteWise Modular JS (load order matters) -->
     <script src="js/config.js"></script>
-    <script src="js/api.js"></script>
     <script src="js/cities.js"></script>
     <script src="js/utils.js"></script>
     <script src="js/auth.js"></script>

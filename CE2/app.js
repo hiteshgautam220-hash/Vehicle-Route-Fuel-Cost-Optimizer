@@ -21,7 +21,6 @@ const fuelRateRoutes = require('./routes/fuelRateRoutes');
 const cityRoutes = require('./routes/cityRoutes');
 const routeRoutes = require('./routes/routeRoutes');
 const feedbackRoutes = require('./routes/feedbackRoutes');
-const demoRoutes = require('./routes/demoRoutes');
 
 const app = express();
 
@@ -131,16 +130,7 @@ app.get('/api/health', (req, res) => {
             status: isDbConnected()
                 ? 'Online'
                 : (isFallbackAllowed() ? 'Fallback (In-Memory / Development)' : 'Disconnected (Required in Production)')
-        },
-        syllabusTopics: [
-            'Asynchronous JavaScript (Promises, Async/Await)',
-            'Node.js Runtime & V8 Engine Concepts',
-            'EventEmitter, Streams, Buffers, File System (fs)',
-            'Express REST API & CRUD Operations',
-            'JWT Authentication & bcrypt Password Hashing',
-            'Mongoose Models, Schema Validation & populate()',
-            'Multer Safe File Uploads'
-        ]
+        }
     });
 });
 
@@ -151,7 +141,6 @@ app.use('/api/fuel-rates', fuelRateRoutes);
 app.use('/api/cities', cityRoutes);
 app.use('/api/routes', routeRoutes);
 app.use('/api/feedback', feedbackRoutes);
-app.use('/api/demo', demoRoutes);
 
 // 6. Serve Frontend index.html for Root and Non-API Single-Page Routing
 const frontendIndexPath = path.join(frontendDir, 'index.html');
