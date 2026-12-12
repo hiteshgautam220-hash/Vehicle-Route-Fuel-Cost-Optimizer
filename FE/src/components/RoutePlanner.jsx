@@ -55,10 +55,7 @@ function CityAutocompleteInput({ id, value, onChangeText, onSelectCity, placehol
         }}
       />
       {open && suggestions.length > 0 && (
-        <div
-          className="list-group position-absolute w-100 shadow-sm mt-1"
-          style={{ zIndex: 1050, maxHeight: 210, overflowY: 'auto' }}
-        >
+        <div className="list-group city-autocomplete-dropdown">
           {suggestions.map((city, idx) => (
             <button
               key={`${city.name}-${city.lat}-${idx}`}
@@ -100,6 +97,20 @@ async function resolveCityByName(name, currentWp) {
   return null;
 }
 
+function formatDuration(minutes) {
+  const total = Math.max(0, Math.round(Number(minutes) || 0));
+  const hrs = Math.floor(total / 60);
+  const mins = total % 60;
+  return hrs > 0 ? `${hrs}h ${mins}m` : `${mins} mins`;
+}
+
+const PRIORITY_OPTIONS = [
+  { id: 'balanced', label: 'Best Overall', icon: 'fa-award' },
+  { id: 'fastest', label: 'Fastest', icon: 'fa-tachometer-alt' },
+  { id: 'cheapest', label: 'Lowest Real Fuel', icon: 'fa-rupee-sign' },
+  { id: 'shortest', label: 'Shortest', icon: 'fa-compress-arrows-alt' }
+];
+
 const QUICK_CHIPS = ['Delhi', 'Mumbai', 'Bengaluru', 'Jaipur', 'Chandigarh', 'Kolkata', 'Hyderabad', 'Pune'];
 
 export default function RoutePlanner({
@@ -127,6 +138,8 @@ export default function RoutePlanner({
   const [calculating, setCalculating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState(null);
+  const [priorityMode, setPriorityMode] = useState('balanced');
+  const [selectedRouteIdx, setSelectedRouteIdx] = useState(0);
   const [showOptBanner, setShowOptBanner] = useState(true);
   const [tripNotes, setTripNotes] = useState('');
   const [pendingSaveAfterAuth, setPendingSaveAfterAuth] = useState(false);
@@ -169,7 +182,7 @@ export default function RoutePlanner({
     };
   }, [showToast]);
 
-  // Draw waypoints & polyline
+  // Draw waypoints & real-road / multi-route polylines
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
@@ -179,12 +192,55 @@ export default function RoutePlanner({
     const wps = result?.waypoints || [originWp, ...stops, destWp].filter(Boolean);
     if (wps.length === 0) return;
 
-    const coords = wps.map((w) => [w.lat, w.lng]);
-    if (coords.length >= 2) {
-      L.polyline(coords, { color: '#2563eb', weight: 5, opacity: 0.9 }).addTo(group);
+    const boundsPoints = [];
+    const routesList = result?.routes?.length ? result.routes : [];
+
+    if (routesList.length > 0) {
+      // Draw inactive alternative routes underneath so user can click or compare visually
+      routesList.forEach((routeOpt, idx) => {
+        if (idx === selectedRouteIdx) return;
+        const path = routeOpt.geometry?.length >= 2 ? routeOpt.geometry : wps.map((w) => [w.lat, w.lng]);
+        path.forEach((pt) => boundsPoints.push(pt));
+        const altLine = L.polyline(path, {
+          color: '#64748b',
+          weight: 4,
+          opacity: 0.7,
+          dashArray: '8, 8'
+        }).addTo(group);
+        altLine.bindTooltip(
+          `Route ${idx + 1}: ${routeOpt.distanceKm.toFixed(1)} km • ${formatDuration(routeOpt.durationMinutes)} • ${routeOpt.roadSummary?.highwayPercent ?? 0}% Hwy (Click to view)`,
+          { sticky: true }
+        );
+        altLine.on('mouseover', () => altLine.setStyle({ weight: 6, opacity: 0.95 }));
+        altLine.on('mouseout', () => altLine.setStyle({ weight: 4, opacity: 0.7 }));
+        altLine.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          setSelectedRouteIdx(idx);
+        });
+      });
+
+      const activeOpt = routesList[selectedRouteIdx] || routesList[0];
+      const activePath = activeOpt.geometry?.length >= 2 ? activeOpt.geometry : wps.map((w) => [w.lat, w.lng]);
+      activePath.forEach((pt) => boundsPoints.push(pt));
+      const activeLine = L.polyline(activePath, {
+        color: '#2563eb',
+        weight: 6,
+        opacity: 0.95
+      }).addTo(group);
+      activeLine.bindTooltip(
+        `Route ${selectedRouteIdx + 1}: ${activeOpt.distanceKm.toFixed(1)} km • ${formatDuration(activeOpt.durationMinutes)} • ${activeOpt.roadSummary?.highwayPercent ?? 0}% Hwy`,
+        { sticky: true }
+      );
+    } else {
+      const coords = wps.map((w) => [w.lat, w.lng]);
+      coords.forEach((pt) => boundsPoints.push(pt));
+      if (coords.length >= 2) {
+        L.polyline(coords, { color: '#2563eb', weight: 5, opacity: 0.9 }).addTo(group);
+      }
     }
 
     wps.forEach((wp, idx) => {
+      boundsPoints.push([wp.lat, wp.lng]);
       const isOrigin = idx === 0;
       const isDest = idx === wps.length - 1;
       const pinColor = isOrigin ? '#2563eb' : isDest ? '#10b981' : '#64748b';
@@ -203,10 +259,10 @@ export default function RoutePlanner({
         .addTo(group);
     });
 
-    if (coords.length >= 2) {
-      map.fitBounds(L.latLngBounds(coords), { padding: [40, 40], maxZoom: 12 });
+    if (boundsPoints.length >= 2) {
+      map.fitBounds(L.latLngBounds(boundsPoints), { padding: [40, 40], maxZoom: 12 });
     }
-  }, [originWp, destWp, stops, result]);
+  }, [originWp, destWp, stops, result, selectedRouteIdx]);
 
   useEffect(() => {
     if (!presetTrigger) return;
@@ -306,7 +362,7 @@ export default function RoutePlanner({
     setNewStopText('');
   };
 
-  const runCalculation = async (overrideWaypoints = null) => {
+  const runCalculation = async (overrideWaypoints = null, overridePriority = null) => {
     const eff = Number(fuelEfficiency);
     const price = Number(fuelPrice);
     if (!Number.isFinite(eff) || eff <= 0 || !Number.isFinite(price) || price <= 0) {
@@ -332,22 +388,38 @@ export default function RoutePlanner({
       ? { petrol: cityObj.petrol, diesel: cityObj.diesel, cng: cityObj.cng }
       : { petrol: 94.72, diesel: 87.62, cng: 75.09 };
 
+    const activePriority = overridePriority || priorityMode;
     setCalculating(true);
     try {
       const res = await api.routes.calculate({
         waypoints: waypoints.map((w) => ({ name: w.name, lat: Number(w.lat), lng: Number(w.lng) })),
+        priorityMode: activePriority,
         fuelType,
         fuelEfficiency: eff,
         fuelPrice: price,
         rates: ratesPayload
       });
       setResult(res.data);
+      setSelectedRouteIdx(res.data.recommendedRouteIndex ?? 0);
       setShowOptBanner(true);
-      showToast(`RouteWise Distance: ${res.data.distanceKm} km calculated!`, 'success');
+      const altCount = Array.isArray(res.data.routes) ? res.data.routes.length : 1;
+      showToast(
+        altCount > 1
+          ? `Found ${altCount} route options — Best: ${res.data.distanceKm} km!`
+          : `RouteWise Distance: ${res.data.distanceKm} km calculated!`,
+        'success'
+      );
     } catch (err) {
       showToast(err.message || 'Route calculation failed.', 'error');
     } finally {
       setCalculating(false);
+    }
+  };
+
+  const handlePriorityChange = (nextMode) => {
+    setPriorityMode(nextMode);
+    if (result?.waypoints?.length >= 2) {
+      runCalculation(result.waypoints, nextMode);
     }
   };
 
@@ -367,9 +439,13 @@ export default function RoutePlanner({
 
   const handleFitMap = () => {
     const map = mapRef.current;
-    const wps = result?.waypoints || [originWp, ...stops, destWp].filter(Boolean);
-    if (map && wps.length >= 2) {
-      map.fitBounds(L.latLngBounds(wps.map((w) => [w.lat, w.lng])), { padding: [40, 40] });
+    const routesList = result?.routes?.length ? result.routes : [];
+    const activeOpt = routesList[selectedRouteIdx] || routesList[0];
+    const pts = activeOpt?.geometry?.length >= 2
+      ? activeOpt.geometry
+      : (result?.waypoints || [originWp, ...stops, destWp].filter(Boolean)).map((w) => [w.lat, w.lng]);
+    if (map && pts.length >= 2) {
+      map.fitBounds(L.latLngBounds(pts), { padding: [40, 40] });
     }
   };
 
@@ -409,9 +485,14 @@ export default function RoutePlanner({
     }
   };
 
-  const hours = result ? Math.floor(result.durationMinutes / 60) : 0;
-  const mins = result ? result.durationMinutes % 60 : 0;
-  const durationText = hours > 0 ? `${hours}h ${mins}m` : `${mins} mins`;
+  const routesList = result?.routes?.length ? result.routes : [];
+  const activeRoute = routesList[selectedRouteIdx] || routesList[0] || null;
+  const activeDistanceKm = activeRoute ? activeRoute.distanceKm : (result?.distanceKm || 0);
+  const activeDurationMinutes = activeRoute ? activeRoute.durationMinutes : (result?.durationMinutes || 0);
+  const activeEconomics = activeRoute?.economics || result;
+  const activeComparison = activeEconomics?.comparison || result?.comparison;
+  const activeRoadSummary = activeRoute?.roadSummary || result?.roadSummary;
+  const durationText = formatDuration(activeDurationMinutes);
 
   return (
     <section id="view-optimizer" className="tab-view-container active-tab">
@@ -468,7 +549,7 @@ export default function RoutePlanner({
         {/* Left Column */}
         <div className="col-lg-5">
           {/* Card 1: Journey Places */}
-          <div className="glass-card mb-4 animate-fade-in">
+          <div className="glass-card route-inputs-card mb-4 animate-fade-in">
             <div className="card-header-custom">
               <div>
                 <span className="section-tag"><i className="fas fa-map-marked-alt" /> Step 1: Select Journey Places</span>
@@ -737,7 +818,12 @@ export default function RoutePlanner({
                   </div>
                   <div className="map-distance-pill">
                     <i className="fas fa-road" />
-                    <span>{result.distanceKm.toFixed(1)} km</span>
+                    <span>
+                      {activeDistanceKm.toFixed(1)} km
+                      {routesList.length > 1 && (
+                        <> (vs {routesList.filter((_, i) => i !== selectedRouteIdx).map((r) => `${r.distanceKm.toFixed(1)} km`).join(' / ')})</>
+                      )}
+                    </span>
                   </div>
                 </div>
               )}
@@ -785,9 +871,24 @@ export default function RoutePlanner({
                 <div className="animate-fade-in">
                   <div className="route-distance-hero-box">
                     <div>
-                      <span className="badge bg-primary text-white rounded-pill px-2 py-1 mb-1" style={{ fontSize: '0.72rem' }}>
-                        ROAD DISTANCE
-                      </span>
+                      <div className="d-flex flex-wrap align-items-center gap-2 mb-1">
+                        <span className="badge bg-primary text-white rounded-pill px-2 py-1" style={{ fontSize: '0.72rem' }}>
+                          {routesList.length > 1
+                            ? `ROUTE ${selectedRouteIdx + 1} OF ${routesList.length}`
+                            : 'ROUTE DISTANCE'}
+                        </span>
+                        <span
+                          className="badge rounded-pill px-2 py-1"
+                          style={{
+                            fontSize: '0.68rem',
+                            background: result.calculationEngine === 'osrm_live_highway_engine' ? 'rgba(16,185,129,0.22)' : 'rgba(245,158,11,0.22)',
+                            color: result.calculationEngine === 'osrm_live_highway_engine' ? '#6ee7b7' : '#fcd34d',
+                            border: '1px solid rgba(255,255,255,0.18)'
+                          }}
+                        >
+                          {result.calculationEngine === 'osrm_live_highway_engine' ? 'Live OSM Roads' : 'Offline Estimate'}
+                        </span>
+                      </div>
                       <div className="route-distance-hero-title">
                         <i className="fas fa-map-marker-alt text-danger" />
                         <span>
@@ -795,17 +896,179 @@ export default function RoutePlanner({
                         </span>
                       </div>
                       <small className="text-light opacity-75">
-                        Estimated Drive Time: <strong>{durationText}</strong> &bull; Engine:{' '}
-                        <span className="font-monospace">{result.calculationEngine}</span>
+                        Estimated Drive Time: <strong>{durationText}</strong>
+                        {activeRoadSummary && (
+                          <> &bull; {activeRoadSummary.highwayPercent}% Highway (Quality {activeRoadSummary.roadQualityScore}/100)</>
+                        )}
                       </small>
                     </div>
                     <div className="route-distance-hero-stat">
                       <div className="route-distance-large-num">
-                        {result.distanceKm.toFixed(1)} <span className="fs-6 fw-normal text-light">km</span>
+                        {activeDistanceKm.toFixed(1)} <span className="fs-6 fw-normal text-light">km</span>
                       </div>
-                      <small className="text-light opacity-75">Total Road Distance</small>
+                      <small className="text-light opacity-75">
+                        {activeRoute?.label || 'Road Distance'}
+                      </small>
                     </div>
+
+                    {routesList.length > 1 && (
+                      <div className="hero-pad-distances">
+                        {routesList.map((r, idx) => (
+                          <button
+                            key={`pad-opt-${r.routeId || idx}`}
+                            type="button"
+                            className={`hero-pad-dist-chip ${idx === selectedRouteIdx ? 'active' : ''}`}
+                            onClick={() => setSelectedRouteIdx(idx)}
+                          >
+                            <span>Route {idx + 1}:</span>
+                            <strong>{r.distanceKm.toFixed(1)} km</strong>
+                            <span className="opacity-75">
+                              ({formatDuration(r.durationMinutes)} &bull; {r.roadSummary?.highwayPercent ?? 0}% Hwy &bull; ₹{r.economics?.totalCost?.toFixed(0)})
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
+
+                  {/* Stage 1: Multi-Route Interactive Comparison */}
+                  {routesList.length > 0 && (
+                    <div className="mb-3">
+                      {routesList.length > 1 && (
+                        <div className="route-rec-banner mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                          <div>
+                            <i className="fas fa-route text-primary me-2" />
+                            <strong>Distance vs. Road Trade-off:</strong>{' '}
+                            {(() => {
+                              const sortedByDist = [...routesList].sort((a, b) => a.distanceKm - b.distanceKm);
+                              const shorter = sortedByDist[0];
+                              const longer = sortedByDist[sortedByDist.length - 1];
+                              const extraKm = (longer.distanceKm - shorter.distanceKm).toFixed(1);
+                              const fuelDiff = Math.round(longer.economics.totalCost - shorter.economics.totalCost);
+                              const timeDiff = shorter.durationMinutes - longer.durationMinutes;
+                              return timeDiff > 0
+                                ? `${longer.label} is +${extraKm} km (+₹${Math.abs(fuelDiff)} distance fuel), but saves ${formatDuration(timeDiff)} with ${longer.roadSummary.highwayPercent}% highway vs ${shorter.roadSummary.highwayPercent}%.`
+                                : `${shorter.label} is ${extraKm} km shorter and saves ${formatDuration(Math.abs(timeDiff))} (${shorter.roadSummary.highwayPercent}% highway).`;
+                            })()}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                        <div className="fw-bold small">
+                          <i className="fas fa-code-branch text-primary me-1" />
+                          Compare Route Options ({routesList.length}) <span className="text-muted fw-normal">— click a card or map line</span>
+                        </div>
+                        <div className="priority-pill-group">
+                          {PRIORITY_OPTIONS.map((opt) => (
+                            <button
+                              key={`res-${opt.id}`}
+                              type="button"
+                              className={`priority-pill-btn ${priorityMode === opt.id ? 'active' : ''}`}
+                              onClick={() => handlePriorityChange(opt.id)}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="route-options-grid">
+                        {routesList.map((routeOpt, idx) => {
+                          const q = routeOpt.roadSummary?.roadQualityScore ?? 0;
+                          const qColor = q >= 72 ? '#10b981' : q >= 48 ? '#f59e0b' : '#ef4444';
+                          const isSelected = idx === selectedRouteIdx;
+                          const visibleBadges = (routeOpt.badges || []).filter((b) => b !== 'Recommended').slice(0, 3);
+                          return (
+                            <button
+                              key={routeOpt.routeId || idx}
+                              type="button"
+                              className={`route-option-card ${isSelected ? 'active' : ''}`}
+                              onClick={() => setSelectedRouteIdx(idx)}
+                            >
+                              <div className="d-flex justify-content-between align-items-start gap-2">
+                                <span className="small fw-bold">
+                                  Route {idx + 1}: {routeOpt.label}
+                                </span>
+                                <span className="badge bg-light text-dark border" style={{ fontSize: '0.68rem' }}>
+                                  Quality {q}/100
+                                </span>
+                              </div>
+
+                              <div className="d-flex align-items-baseline justify-content-between gap-2">
+                                <div>
+                                  <span className="fs-5 fw-bold">{routeOpt.distanceKm.toFixed(1)} km</span>
+                                  <span className="small text-muted"> &bull; {formatDuration(routeOpt.durationMinutes)}</span>
+                                </div>
+                                <span className="small fw-semibold text-primary">
+                                  {isSelected ? 'Viewing ✓' : 'Select'}
+                                </span>
+                              </div>
+
+                              {visibleBadges.length > 0 && (
+                                <div className="d-flex flex-wrap gap-1">
+                                  {visibleBadges.map((badge) => (
+                                    <span
+                                      key={badge}
+                                      className={`rw-route-badge ${
+                                        badge === 'Slower / Local Roads'
+                                          ? 'rw-route-badge-warn'
+                                          : 'rw-route-badge-info'
+                                      }`}
+                                    >
+                                      {badge}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              <div>
+                                <div className="small text-muted d-flex justify-content-between">
+                                  <span>{routeOpt.roadSummary?.highwayPercent ?? 0}% Highway</span>
+                                  <span>Avg {routeOpt.roadSummary?.averageSpeedKmh ?? 0} km/h</span>
+                                </div>
+                                <div className="route-quality-track">
+                                  <div
+                                    className="route-quality-fill"
+                                    style={{ width: `${q}%`, backgroundColor: qColor }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="route-card-fuel-split">
+                                <div>
+                                  <div className="text-muted">Distance Fuel ({(fuelType === 'compare' ? 'cng' : fuelType).toUpperCase()})</div>
+                                  <strong>
+                                    ₹{(
+                                      routeOpt.economics?.selectedFuel === fuelType
+                                        ? routeOpt.economics?.totalCost
+                                        : routeOpt.economics?.comparison?.[fuelType === 'compare' ? 'cng' : fuelType]?.cost ?? routeOpt.economics?.totalCost
+                                    )?.toFixed(0)}
+                                  </strong>
+                                </div>
+                                <div className="text-end" title="Adjusted for highway vs stop-and-go traffic mileage">
+                                  <div className="text-muted">Road-Adj. Est.</div>
+                                  <strong>
+                                    ~₹{(
+                                      (routeOpt.economics?.selectedFuel === fuelType
+                                        ? routeOpt.economics?.effectiveTotalCost
+                                        : (routeOpt.economics?.comparison?.[fuelType === 'compare' ? 'cng' : fuelType]?.cost ?? routeOpt.economics?.totalCost) / (routeOpt.roadSummary?.efficiencyMultiplier || 1))
+                                    )?.toFixed(0)}
+                                  </strong>
+                                </div>
+                              </div>
+
+                              {routeOpt.roadSummary?.corridorNames?.length > 0 && (
+                                <div className="text-muted text-truncate" style={{ fontSize: '0.7rem' }}>
+                                  Via: {routeOpt.roadSummary.corridorNames.join(', ')}
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* D1 Optimization Suggestion Banner */}
                   {showOptBanner && result.optimization?.reordered && (
@@ -868,9 +1131,13 @@ export default function RoutePlanner({
                     </div>
                   </div>
 
-                  <div className="d-flex justify-content-between align-items-center mb-2">
+                  <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                     <div className="fw-bold text-dark small">
-                      <i className="fas fa-gas-pump text-primary me-1" /> Fuel Amount, Unit Price &amp; Total Trip Cost:
+                      <i className="fas fa-gas-pump text-primary me-1" />
+                      Fuel Cost for Route {selectedRouteIdx + 1} ({activeDistanceKm.toFixed(1)} km)
+                      {routesList.length > 1 && (
+                        <span className="text-muted fw-normal"> &mdash; click a card to focus fuel</span>
+                      )}
                     </div>
                     <span className="badge bg-light text-muted border" style={{ fontSize: '0.7rem' }}>
                       <i className="fas fa-map-pin me-1" />
@@ -879,40 +1146,58 @@ export default function RoutePlanner({
                   </div>
 
                   <div className="fuel-comp-grid">
-                    <div className="fuel-card petrol">
+                    <div
+                      className={`fuel-card petrol is-interactive ${fuelType === 'petrol' ? 'is-selected-fuel' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleFuelTypeChange('petrol')}
+                      onKeyDown={(e) => e.key === 'Enter' && handleFuelTypeChange('petrol')}
+                    >
                       <div>
                         <div className="fuel-card-title"><i className="fas fa-gas-pump" /> Petrol</div>
-                        <div className="fuel-card-cost">₹{result.comparison.petrol.cost.toFixed(2)}</div>
+                        <div className="fuel-card-cost">₹{activeComparison.petrol.cost.toFixed(2)}</div>
                       </div>
                       <div className="fuel-card-details-box">
-                        <div className="fuel-card-row"><span>Amount Needed:</span><strong>{result.comparison.petrol.quantityL.toFixed(1)} L</strong></div>
-                        <div className="fuel-card-row"><span>Running Cost:</span><span>₹{result.comparison.petrol.costPerKm.toFixed(2)} / km</span></div>
-                        <div className="fuel-card-row"><span>CO₂ Impact:</span><span>{result.comparison.petrol.co2Kg} kg</span></div>
+                        <div className="fuel-card-row"><span>Amount Needed:</span><strong>{activeComparison.petrol.quantityL.toFixed(1)} L</strong></div>
+                        <div className="fuel-card-row"><span>Running Cost:</span><span>₹{activeComparison.petrol.costPerKm.toFixed(2)} / km</span></div>
+                        <div className="fuel-card-row"><span>CO₂ Impact:</span><span>{activeComparison.petrol.co2Kg} kg</span></div>
                       </div>
                     </div>
 
-                    <div className="fuel-card diesel">
+                    <div
+                      className={`fuel-card diesel is-interactive ${fuelType === 'diesel' ? 'is-selected-fuel' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleFuelTypeChange('diesel')}
+                      onKeyDown={(e) => e.key === 'Enter' && handleFuelTypeChange('diesel')}
+                    >
                       <div>
                         <div className="fuel-card-title"><i className="fas fa-truck" /> Diesel</div>
-                        <div className="fuel-card-cost">₹{result.comparison.diesel.cost.toFixed(2)}</div>
+                        <div className="fuel-card-cost">₹{activeComparison.diesel.cost.toFixed(2)}</div>
                       </div>
                       <div className="fuel-card-details-box">
-                        <div className="fuel-card-row"><span>Amount Needed:</span><strong>{result.comparison.diesel.quantityL.toFixed(1)} L</strong></div>
-                        <div className="fuel-card-row"><span>Running Cost:</span><span>₹{result.comparison.diesel.costPerKm.toFixed(2)} / km</span></div>
-                        <div className="fuel-card-row"><span>CO₂ Impact:</span><span>{result.comparison.diesel.co2Kg} kg</span></div>
+                        <div className="fuel-card-row"><span>Amount Needed:</span><strong>{activeComparison.diesel.quantityL.toFixed(1)} L</strong></div>
+                        <div className="fuel-card-row"><span>Running Cost:</span><span>₹{activeComparison.diesel.costPerKm.toFixed(2)} / km</span></div>
+                        <div className="fuel-card-row"><span>CO₂ Impact:</span><span>{activeComparison.diesel.co2Kg} kg</span></div>
                       </div>
                     </div>
 
-                    <div className="fuel-card cng">
+                    <div
+                      className={`fuel-card cng is-interactive ${fuelType === 'cng' ? 'is-selected-fuel' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleFuelTypeChange('cng')}
+                      onKeyDown={(e) => e.key === 'Enter' && handleFuelTypeChange('cng')}
+                    >
                       <span className="fuel-best-badge">BEST VALUE</span>
                       <div>
                         <div className="fuel-card-title"><i className="fas fa-leaf" /> CNG</div>
-                        <div className="fuel-card-cost">₹{result.comparison.cng.cost.toFixed(2)}</div>
+                        <div className="fuel-card-cost">₹{activeComparison.cng.cost.toFixed(2)}</div>
                       </div>
                       <div className="fuel-card-details-box">
-                        <div className="fuel-card-row"><span>Amount Needed:</span><strong className="text-success">{result.comparison.cng.quantityKg.toFixed(1)} kg</strong></div>
-                        <div className="fuel-card-row"><span>Running Cost:</span><span className="text-success fw-bold">₹{result.comparison.cng.costPerKm.toFixed(2)} / km</span></div>
-                        <div className="fuel-card-row"><span>CO₂ Impact:</span><span>{result.comparison.cng.co2Kg} kg</span></div>
+                        <div className="fuel-card-row"><span>Amount Needed:</span><strong className="text-success">{activeComparison.cng.quantityKg.toFixed(1)} kg</strong></div>
+                        <div className="fuel-card-row"><span>Running Cost:</span><span className="text-success fw-bold">₹{activeComparison.cng.costPerKm.toFixed(2)} / km</span></div>
+                        <div className="fuel-card-row"><span>CO₂ Impact:</span><span>{activeComparison.cng.co2Kg} kg</span></div>
                       </div>
                     </div>
                   </div>
@@ -921,8 +1206,8 @@ export default function RoutePlanner({
                     <div className="savings-banner-text">
                       <i className="fas fa-leaf me-1 text-warning" />
                       <strong>CNG Green Savings:</strong> Save{' '}
-                      <span className="fw-bold text-white">₹{result.comparison.savingsVsPetrol.toFixed(2)}</span> (
-                      {result.comparison.savingsPercent}%) vs Petrol on this {result.distanceKm.toFixed(0)} km journey!
+                      <span className="fw-bold text-white">₹{activeComparison.savingsVsPetrol.toFixed(2)}</span> (
+                      {activeComparison.savingsPercent}%) vs Petrol on this {activeDistanceKm.toFixed(0)} km journey!
                     </div>
                     <div className="savings-banner-amount">Save Budget</div>
                   </div>

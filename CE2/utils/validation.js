@@ -98,6 +98,7 @@ const routeCalculateSchema = z.object({
         .min(2, 'At least 2 waypoints are required.')
         .max(25, 'At most 25 waypoints are allowed.'),
     fuelType: z.enum(['petrol', 'diesel', 'cng', 'compare']).optional(),
+    priorityMode: z.enum(['balanced', 'fastest', 'cheapest', 'shortest']).optional(),
     fuelEfficiency: positiveFiniteNumber('Fuel efficiency', 500).optional(),
     fuelPrice: positiveFiniteNumber('Fuel price', 10000).optional(),
     rates: z.object({

@@ -34,6 +34,7 @@ async function calculateRoute(req, res, next) {
                 lat: w.lat,
                 lng: w.lng
             })),
+            priorityMode: data.priorityMode || 'balanced',
             fuelParams: {
                 fuelType,
                 fuelEfficiency: data.fuelEfficiency !== undefined ? data.fuelEfficiency : defaultEffForType,

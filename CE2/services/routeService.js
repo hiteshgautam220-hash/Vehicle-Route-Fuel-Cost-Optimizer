@@ -42,16 +42,204 @@ function totalHaversineDistance(waypoints) {
     return total;
 }
 
+function clamp(val, min, max) {
+    return Math.min(max, Math.max(min, val));
+}
+
+function downsampleLatLngPath(coords, maxPoints = 500) {
+    if (!Array.isArray(coords) || coords.length <= maxPoints) return coords || [];
+    const step = (coords.length - 1) / (maxPoints - 1);
+    const sampled = [];
+    for (let i = 0; i < maxPoints - 1; i++) {
+        sampled.push(coords[Math.round(i * step)]);
+    }
+    sampled.push(coords[coords.length - 1]);
+    return sampled;
+}
+
+const HIGHWAY_NAME_REGEX = /\b(expressway|expy|highway|nh[-\s]?\d+|ne[-\s]?\d+|ah[-\s]?\d+|ring road|bypass|trunk|samruddhi|gt road|eperipheral|wpe|epe)\b/i;
+const HIGHWAY_REF_REGEX = /^(NE|NH|AH|EPE|WPE)\b/i;
+
+/**
+ * Analyzes an OSRM route candidate (distance, duration, GeoJSON geometry, step road classes,
+ * speed profile, turn density, and real-world fuel efficiency multiplier).
+ */
+function analyzeOsrmRouteCandidate(route, waypoints = [], source = 'osrm_live_highway_engine') {
+    const rawDistMeters = Number(route?.distance) || 0;
+    const rawDurSeconds = Number(route?.duration) || 0;
+    const distanceKm = Math.round((rawDistMeters / 1000) * 10) / 10;
+    const durationMinutes = Math.max(1, Math.round(rawDurSeconds / 60));
+    const averageSpeedKmh = durationMinutes > 0
+        ? Math.round((distanceKm / (durationMinutes / 60)) * 10) / 10
+        : 55;
+
+    let geometry = [];
+    if (route?.geometry?.type === 'LineString' && Array.isArray(route.geometry.coordinates)) {
+        const latLngs = route.geometry.coordinates
+            .filter(pt => Array.isArray(pt) && pt.length >= 2)
+            .map(([lng, lat]) => [Math.round(lat * 100000) / 100000, Math.round(lng * 100000) / 100000]);
+        geometry = downsampleLatLngPath(latLngs);
+    } else if (Array.isArray(route?.geometry) && route.geometry.length >= 2) {
+        geometry = downsampleLatLngPath(route.geometry);
+    } else if (Array.isArray(waypoints) && waypoints.length >= 2) {
+        geometry = waypoints.map(w => [w.lat, w.lng]);
+    }
+
+    let stepTotalDist = 0;
+    let highwayDist = 0;
+    let turnCount = 0;
+    const corridorDistMap = new Map();
+
+    if (Array.isArray(route?.legs)) {
+        for (const leg of route.legs) {
+            if (!Array.isArray(leg.steps)) continue;
+            for (const step of leg.steps) {
+                const sDist = Number(step.distance) || 0;
+                const sDur = Number(step.duration) || 0;
+                const sSpeedKmh = sDur > 0 ? (sDist / 1000) / (sDur / 3600) : 0;
+                stepTotalDist += sDist;
+
+                const maneuverType = step.maneuver?.type || '';
+                if (maneuverType && maneuverType !== 'depart' && maneuverType !== 'arrive' && sDist > 30) {
+                    turnCount += 1;
+                }
+
+                const ref = typeof step.ref === 'string' ? step.ref.trim() : '';
+                const name = typeof step.name === 'string' ? step.name.trim() : '';
+                const isNamedHighway = HIGHWAY_REF_REGEX.test(ref) || HIGHWAY_NAME_REGEX.test(name);
+                const isHighSpeedTrunk = sSpeedKmh >= 58 && sDist >= 500;
+
+                if (isNamedHighway || isHighSpeedTrunk) {
+                    highwayDist += sDist;
+                    const label = ref || name;
+                    if (label) {
+                        corridorDistMap.set(label, (corridorDistMap.get(label) || 0) + sDist);
+                    }
+                }
+            }
+        }
+    }
+
+    let highwayPercent;
+    if (stepTotalDist > 0) {
+        highwayPercent = Math.round(clamp((highwayDist / stepTotalDist) * 100, 0, 100));
+    } else if (typeof route?.highwayPercent === 'number') {
+        highwayPercent = Math.round(clamp(route.highwayPercent, 0, 100));
+    } else {
+        highwayPercent = averageSpeedKmh >= 62 ? 80 : averageSpeedKmh >= 48 ? 55 : 22;
+    }
+
+    const turnsPer10Km = distanceKm > 0
+        ? Math.round((turnCount / (distanceKm / 10)) * 10) / 10
+        : 0;
+
+    // Composite road quality score (0-100): highway share + cruise speed + smoothness
+    const highwayPts = (highwayPercent / 100) * 50;
+    const speedPts = clamp((averageSpeedKmh - 22) / (75 - 22), 0, 1) * 35;
+    const smoothnessPts = (1 - clamp(turnsPer10Km / 18, 0, 1)) * 15;
+    const roadQualityScore = typeof route?.roadQualityScore === 'number'
+        ? Math.round(clamp(route.roadQualityScore, 10, 99))
+        : Math.round(clamp(highwayPts + speedPts + smoothnessPts, 10, 99));
+
+    let roadClassLabel;
+    let efficiencyMultiplier;
+    if (roadQualityScore >= 72 || highwayPercent >= 65) {
+        roadClassLabel = 'Expressway / NH Corridor';
+        efficiencyMultiplier = 1.06;
+    } else if (roadQualityScore >= 48 || highwayPercent >= 35) {
+        roadClassLabel = 'Mixed Highway & State Road';
+        efficiencyMultiplier = 0.97;
+    } else {
+        roadClassLabel = 'Local / Slow Roads';
+        efficiencyMultiplier = 0.78;
+    }
+
+    const corridorNames = Array.from(corridorDistMap.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([label]) => label);
+
+    return {
+        distanceKm,
+        durationMinutes,
+        source,
+        geometry,
+        roadSummary: {
+            highwayPercent,
+            averageSpeedKmh,
+            turnsPer10Km,
+            roadQualityScore,
+            roadClassLabel,
+            efficiencyMultiplier,
+            corridorNames
+        }
+    };
+}
+
 /**
  * Fallback multi-stop road distance calculation using Haversine with a 1.25x road winding factor.
+ * For 2-waypoint origin->destination pairs, also provides a shorter slower local-road candidate
+ * so multi-route comparison remains available when OSRM is unreachable.
  */
 function calculateFallbackDistance(waypoints) {
-    const totalKm = totalHaversineDistance(waypoints) * 1.25; // Indian highway alignment curvature factor
-    const durationMinutes = Math.round((totalKm / 65) * 60);
-    return {
-        distanceKm: Math.round(totalKm * 10) / 10,
+    const baseHaversine = totalHaversineDistance(waypoints);
+    const totalKm = Math.round(baseHaversine * 1.25 * 10) / 10; // Indian highway alignment curvature factor
+    const durationMinutes = Math.max(1, Math.round((totalKm / 65) * 60));
+
+    const highwayCandidate = {
+        distanceKm: totalKm,
         durationMinutes,
-        source: 'haversine_formula_road_calibrated'
+        source: 'haversine_formula_road_calibrated',
+        geometry: waypoints.map(w => [w.lat, w.lng]),
+        roadSummary: {
+            highwayPercent: 78,
+            averageSpeedKmh: 65,
+            turnsPer10Km: 1.4,
+            roadQualityScore: 82,
+            roadClassLabel: 'Expressway / NH Corridor',
+            efficiencyMultiplier: 1.06,
+            corridorNames: ['Highway Corridor (Est.)']
+        }
+    };
+
+    const routes = [highwayCandidate];
+    if (Array.isArray(waypoints) && waypoints.length >= 2 && baseHaversine >= 15) {
+        const directKm = Math.round(baseHaversine * 1.14 * 10) / 10;
+        const directMinutes = Math.max(1, Math.round((directKm / 34) * 60));
+        const altGeometry = [[waypoints[0].lat, waypoints[0].lng]];
+        for (let i = 0; i < waypoints.length - 1; i++) {
+            const p1 = waypoints[i];
+            const p2 = waypoints[i + 1];
+            const dLat = p2.lat - p1.lat;
+            const dLng = p2.lng - p1.lng;
+            const offsetLat = (p1.lat + p2.lat) / 2 + dLng * 0.08;
+            const offsetLng = (p1.lng + p2.lng) / 2 - dLat * 0.08;
+            altGeometry.push([Math.round(offsetLat * 100000) / 100000, Math.round(offsetLng * 100000) / 100000]);
+            altGeometry.push([p2.lat, p2.lng]);
+        }
+
+        routes.push({
+            distanceKm: directKm,
+            durationMinutes: directMinutes,
+            source: 'haversine_formula_road_calibrated',
+            geometry: altGeometry,
+            roadSummary: {
+                highwayPercent: 18,
+                averageSpeedKmh: 34,
+                turnsPer10Km: 9.2,
+                roadQualityScore: 34,
+                roadClassLabel: 'Local / Slow Roads',
+                efficiencyMultiplier: 0.78,
+                corridorNames: ['Direct Local / State Roads (Est.)']
+            }
+        });
+    }
+
+    return {
+        distanceKm: totalKm,
+        durationMinutes,
+        source: 'haversine_formula_road_calibrated',
+        routes
     };
 }
 
@@ -135,9 +323,15 @@ function setCachedRoute(key, value) {
     });
 }
 
-function fetchJsonHttps(url, timeoutMs = 4000) {
+function fetchJsonHttps(url, timeoutMs = 8000) {
     return new Promise((resolve, reject) => {
-        const req = https.get(url, { timeout: timeoutMs }, (res) => {
+        const req = https.get(url, {
+            timeout: timeoutMs,
+            headers: {
+                'User-Agent': 'RouteWise-RouteOptimizer/2.0',
+                'Accept': 'application/json'
+            }
+        }, (res) => {
             if (res.statusCode !== 200) {
                 res.resume();
                 return reject(new Error(`OSRM status ${res.statusCode}`));
@@ -160,23 +354,93 @@ function fetchJsonHttps(url, timeoutMs = 4000) {
     });
 }
 
+function stitchLegRoutes(legRoutes) {
+    let distance = 0;
+    let duration = 0;
+    const legs = [];
+    const coords = [];
+
+    for (const r of legRoutes) {
+        distance += Number(r.distance) || 0;
+        duration += Number(r.duration) || 0;
+        if (Array.isArray(r.legs)) legs.push(...r.legs);
+        const legCoords = r.geometry?.coordinates;
+        if (Array.isArray(legCoords)) {
+            if (coords.length > 0 && legCoords.length > 0) {
+                coords.push(...legCoords.slice(1));
+            } else {
+                coords.push(...legCoords);
+            }
+        }
+    }
+
+    return {
+        distance,
+        duration,
+        legs,
+        geometry: {
+            type: 'LineString',
+            coordinates: coords
+        }
+    };
+}
+
 /**
- * Fetch real road distance from OSRM HTTPS Route API with caching.
+ * Fetch real road routes (with alternatives, steps, and GeoJSON polyline) from OSRM HTTPS Route API with caching.
+ * For 3-5 waypoint ("via stop") routes, queries leg-by-leg alternatives and stitches primary + alternative corridors.
  */
 async function fetchOsrmRoute(waypoints) {
     const coordStr = waypoints.map(w => `${w.lng},${w.lat}`).join(';');
-    const cacheKey = `route:${coordStr}`;
+    const cacheKey = `route:v3:${coordStr}`;
     const cached = getCachedRoute(cacheKey);
     if (cached) return cached;
 
-    const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=false&steps=false`;
-    const json = await fetchJsonHttps(url);
+    if (waypoints.length >= 3 && waypoints.length <= 5) {
+        const legResponses = await Promise.all(
+            waypoints.slice(0, -1).map((wp, idx) => {
+                const next = waypoints[idx + 1];
+                const legCoord = `${wp.lng},${wp.lat};${next.lng},${next.lat}`;
+                const legUrl = `https://router.project-osrm.org/route/v1/driving/${legCoord}?alternatives=2&steps=true&overview=full&geometries=geojson`;
+                return fetchJsonHttps(legUrl, 12000);
+            })
+        );
 
-    if (json.code === 'Ok' && json.routes && json.routes.length > 0) {
+        if (legResponses.every(j => j.code === 'Ok' && Array.isArray(j.routes) && j.routes.length > 0)) {
+            const primaryLegs = legResponses.map(j => j.routes[0]);
+            const rawCandidates = [stitchLegRoutes(primaryLegs)];
+
+            const hasAnyAlt = legResponses.some(j => j.routes.length > 1);
+            if (hasAnyAlt) {
+                const altLegs = legResponses.map(j => j.routes[1] || j.routes[0]);
+                rawCandidates.push(stitchLegRoutes(altLegs));
+            }
+
+            const analyzedRoutes = rawCandidates.map(r => analyzeOsrmRouteCandidate(r, waypoints, 'osrm_live_highway_engine'));
+            const result = {
+                distanceKm: analyzedRoutes[0].distanceKm,
+                durationMinutes: analyzedRoutes[0].durationMinutes,
+                source: 'osrm_live_highway_engine',
+                routes: analyzedRoutes
+            };
+            setCachedRoute(cacheKey, result);
+            return result;
+        }
+    }
+
+    const wantAlternatives = waypoints.length === 2 ? '3' : 'false';
+    const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?alternatives=${wantAlternatives}&steps=true&overview=full&geometries=geojson`;
+    const json = await fetchJsonHttps(url, 12000);
+
+    if (json.code === 'Ok' && Array.isArray(json.routes) && json.routes.length > 0) {
+        const analyzedRoutes = json.routes
+            .slice(0, 3)
+            .map(r => analyzeOsrmRouteCandidate(r, waypoints, 'osrm_live_highway_engine'));
+
         const result = {
-            distanceKm: Math.round((json.routes[0].distance / 1000) * 10) / 10,
-            durationMinutes: Math.round(json.routes[0].duration / 60),
-            source: 'osrm_live_highway_engine'
+            distanceKm: analyzedRoutes[0].distanceKm,
+            durationMinutes: analyzedRoutes[0].durationMinutes,
+            source: 'osrm_live_highway_engine',
+            routes: analyzedRoutes
         };
         setCachedRoute(cacheKey, result);
         return result;
@@ -331,9 +595,165 @@ function computeFuelEconomics({
 }
 
 /**
- * Primary calculation orchestration function (with D1 stop-reordering optimization for >= 3 waypoints).
+ * Scores, ranks, and annotates route alternatives with road-adjusted fuel economics
+ * and a clear recommendation reason (e.g., why a longer expressway outperforms a shorter poor road).
  */
-async function calculateRouteAndFuel({ waypoints, fuelParams = {}, includeOptimization = true }) {
+function scoreAndRankRoutes(candidates, econParams, priorityMode = 'balanced') {
+    const normalizedPriority = ['balanced', 'fastest', 'cheapest', 'shortest'].includes(priorityMode)
+        ? priorityMode
+        : 'balanced';
+
+    const enriched = candidates.map((cand, idx) => {
+        const roadSummary = cand.roadSummary || analyzeOsrmRouteCandidate({
+            distance: cand.distanceKm * 1000,
+            duration: (cand.durationMinutes || 1) * 60,
+            geometry: cand.geometry
+        }, [], cand.source).roadSummary;
+
+        const baseEconomics = computeFuelEconomics({
+            distanceKm: cand.distanceKm,
+            durationMinutes: cand.durationMinutes,
+            ...econParams
+        });
+
+        const mult = roadSummary.efficiencyMultiplier || 1;
+        const effectiveFuelQuantity = Math.round((baseEconomics.fuelQuantity / mult) * 10) / 10;
+        const unitPrice = baseEconomics.fuelQuantity > 0
+            ? baseEconomics.totalCost / baseEconomics.fuelQuantity
+            : (econParams.userPrice || DEFAULT_RATES[econParams.selectedFuel] || DEFAULT_RATES.cng);
+        const effectiveTotalCost = Math.round(effectiveFuelQuantity * unitPrice * 100) / 100;
+        const effectiveCostPerKm = cand.distanceKm > 0
+            ? Math.round((effectiveTotalCost / cand.distanceKm) * 100) / 100
+            : 0;
+
+        return {
+            rawIndex: idx,
+            distanceKm: cand.distanceKm,
+            durationMinutes: cand.durationMinutes,
+            source: cand.source,
+            geometry: cand.geometry || [],
+            roadSummary,
+            economics: {
+                ...baseEconomics,
+                effectiveFuelQuantity,
+                effectiveTotalCost,
+                effectiveCostPerKm
+            }
+        };
+    });
+
+    const minDur = Math.min(...enriched.map(r => r.durationMinutes));
+    const maxDur = Math.max(...enriched.map(r => r.durationMinutes));
+    const minDist = Math.min(...enriched.map(r => r.distanceKm));
+    const maxDist = Math.max(...enriched.map(r => r.distanceKm));
+    const minCost = Math.min(...enriched.map(r => r.economics.effectiveTotalCost));
+    const maxCost = Math.max(...enriched.map(r => r.economics.effectiveTotalCost));
+    const minQuality = Math.min(...enriched.map(r => r.roadSummary.roadQualityScore));
+    const maxQuality = Math.max(...enriched.map(r => r.roadSummary.roadQualityScore));
+
+    const normLowBetter = (val, min, max) => (max - min < 1e-6 ? 1 : (max - val) / (max - min));
+    const normHighBetter = (val, min, max) => (max - min < 1e-6 ? 1 : (val - min) / (max - min));
+
+    const weightsByMode = {
+        balanced: { speed: 0.38, quality: 0.34, cost: 0.28, dist: 0.0 },
+        fastest: { speed: 0.72, quality: 0.18, cost: 0.10, dist: 0.0 },
+        cheapest: { speed: 0.12, quality: 0.16, cost: 0.72, dist: 0.0 },
+        shortest: { speed: 0.10, quality: 0.10, cost: 0.0, dist: 0.80 }
+    };
+    const w = weightsByMode[normalizedPriority];
+
+    const scored = enriched.map(r => {
+        const sSpeed = normLowBetter(r.durationMinutes, minDur, maxDur);
+        const sQuality = normHighBetter(r.roadSummary.roadQualityScore, minQuality, maxQuality);
+        const sCost = normLowBetter(r.economics.effectiveTotalCost, minCost, maxCost);
+        const sDist = normLowBetter(r.distanceKm, minDist, maxDist);
+
+        // Absolute road quality anchor keeps clearly superior highways ahead of close local tie-breakers
+        const qualityAnchor = r.roadSummary.roadQualityScore / 100;
+        const composite = normalizedPriority === 'balanced'
+            ? (w.speed * sSpeed + w.quality * (0.5 * sQuality + 0.5 * qualityAnchor) + w.cost * sCost)
+            : (w.speed * sSpeed + w.quality * sQuality + w.cost * sCost + w.dist * sDist);
+
+        return {
+            ...r,
+            score: Math.round(composite * 100)
+        };
+    });
+
+    // Put the recommended route first so consumers reading routes[0] or top-level fields get the best pick
+    scored.sort((a, b) => b.score - a.score || b.roadSummary.roadQualityScore - a.roadSummary.roadQualityScore);
+
+    const best = scored[0];
+    const shortestRoute = scored.reduce((acc, r) => (r.distanceKm < acc.distanceKm ? r : acc), scored[0]);
+    const fastestRoute = scored.reduce((acc, r) => (r.durationMinutes < acc.durationMinutes ? r : acc), scored[0]);
+    const cheapestEffectiveRoute = scored.reduce(
+        (acc, r) => (r.economics.effectiveTotalCost < acc.economics.effectiveTotalCost ? r : acc),
+        scored[0]
+    );
+
+    const routes = scored.map((r, idx) => {
+        const badges = [];
+        if (idx === 0) badges.push('Recommended');
+        if (r === fastestRoute && scored.length > 1) badges.push('Fastest');
+        if (r === shortestRoute && scored.length > 1) badges.push('Shortest Distance');
+        if (r === cheapestEffectiveRoute && scored.length > 1) badges.push('Lowest Real Fuel');
+        if (r.roadSummary.roadQualityScore < 48 && scored.length > 1) badges.push('Slower / Local Roads');
+
+        return {
+            routeIndex: idx,
+            routeId: `route-${idx + 1}`,
+            label: r.roadSummary.roadClassLabel,
+            isRecommended: idx === 0,
+            badges,
+            score: r.score,
+            distanceKm: r.distanceKm,
+            durationMinutes: r.durationMinutes,
+            source: r.source,
+            geometry: r.geometry,
+            roadSummary: r.roadSummary,
+            economics: r.economics
+        };
+    });
+
+    let recommendationReason;
+    if (routes.length === 1) {
+        recommendationReason = `${best.roadSummary.roadClassLabel} (${best.roadSummary.highwayPercent}% highway, avg ${best.roadSummary.averageSpeedKmh} km/h).`;
+    } else if (normalizedPriority === 'shortest') {
+        const alt = routes.find(r => r.distanceKm > best.distanceKm) || routes[1];
+        const diffKm = Math.round((alt.distanceKm - best.distanceKm) * 10) / 10;
+        const extraMins = Math.max(0, best.durationMinutes - alt.durationMinutes);
+        recommendationReason = `Shortest distance selected (${best.distanceKm} km vs ${alt.distanceKm} km): saves ${diffKm} km on distance (${best.roadSummary.highwayPercent}% highway, quality ${best.roadSummary.roadQualityScore}/100)${extraMins > 0 ? `, though it takes ${extraMins} mins longer than the ${alt.label}` : ''}.`;
+    } else if (best.distanceKm > shortestRoute.distanceKm + 0.5) {
+        const extraKm = Math.round((best.distanceKm - shortestRoute.distanceKm) * 10) / 10;
+        const savedMins = Math.max(0, shortestRoute.durationMinutes - best.durationMinutes);
+        const effDiff = Math.round((shortestRoute.economics.effectiveTotalCost - best.economics.effectiveTotalCost) * 100) / 100;
+        const costPhrase = effDiff > 0
+            ? ` and ~₹${effDiff.toFixed(0)} lower real-world fuel burn`
+            : '';
+        recommendationReason = `Recommended despite +${extraKm} km longer path: ${best.roadSummary.highwayPercent}% ${best.roadSummary.roadClassLabel} (avg ${best.roadSummary.averageSpeedKmh} km/h) saves ${savedMins} mins${costPhrase} vs. the shorter ${shortestRoute.distanceKm} km route.`;
+    } else {
+        const slowestOrAlt = routes[1];
+        const savedMins = Math.max(0, slowestOrAlt.durationMinutes - best.durationMinutes);
+        const prefix = normalizedPriority === 'fastest'
+            ? 'Fastest route selected'
+            : normalizedPriority === 'cheapest'
+                ? 'Lowest real-world fuel route selected'
+                : 'Best overall choice';
+        recommendationReason = `${prefix} (${best.roadSummary.highwayPercent}% highway, quality ${best.roadSummary.roadQualityScore}/100, avg ${best.roadSummary.averageSpeedKmh} km/h)${savedMins > 0 ? `, saving ${savedMins} mins vs. alternative` : ''}.`;
+    }
+
+    return {
+        routes,
+        recommendedRouteIndex: 0,
+        priorityMode: normalizedPriority,
+        recommendationReason
+    };
+}
+
+/**
+ * Primary calculation orchestration function (with multi-route road scoring and D1 stop-reordering optimization).
+ */
+async function calculateRouteAndFuel({ waypoints, fuelParams = {}, priorityMode = 'balanced', includeOptimization = true }) {
     if (!waypoints || waypoints.length < 2) {
         throw new Error('At least two valid waypoints (origin and destination) are required.');
     }
@@ -354,11 +774,19 @@ async function calculateRouteAndFuel({ waypoints, fuelParams = {}, includeOptimi
         routeDistanceResult = calculateFallbackDistance(waypoints);
     }
 
-    const economics = computeFuelEconomics({
-        distanceKm: routeDistanceResult.distanceKm,
-        durationMinutes: routeDistanceResult.durationMinutes,
-        ...econParams
-    });
+    const rawCandidates = Array.isArray(routeDistanceResult?.routes) && routeDistanceResult.routes.length > 0
+        ? routeDistanceResult.routes
+        : [{
+            distanceKm: routeDistanceResult.distanceKm,
+            durationMinutes: routeDistanceResult.durationMinutes,
+            source: routeDistanceResult.source,
+            geometry: routeDistanceResult.geometry || waypoints.map(w => [w.lat, w.lng]),
+            roadSummary: routeDistanceResult.roadSummary
+        }];
+
+    const ranked = scoreAndRankRoutes(rawCandidates, econParams, priorityMode);
+    const primaryRoute = ranked.routes[ranked.recommendedRouteIndex];
+    const economics = primaryRoute.economics;
 
     let optimization = null;
     if (includeOptimization) {
@@ -386,8 +814,8 @@ async function calculateRouteAndFuel({ waypoints, fuelParams = {}, includeOptimi
                     const fallbackBase = calculateFallbackDistance(waypoints);
                     const fallbackOpt = calculateFallbackDistance(candidateOrder);
                     if (fallbackOpt.distanceKm < fallbackBase.distanceKm) {
-                        const scale = routeDistanceResult.source === 'osrm_live_highway_engine' && fallbackBase.distanceKm > 0
-                            ? routeDistanceResult.distanceKm / fallbackBase.distanceKm
+                        const scale = primaryRoute.source === 'osrm_live_highway_engine' && fallbackBase.distanceKm > 0
+                            ? economics.distanceKm / fallbackBase.distanceKm
                             : 1;
                         optRoute = {
                             distanceKm: Math.round(fallbackOpt.distanceKm * scale * 10) / 10,
@@ -438,8 +866,14 @@ async function calculateRouteAndFuel({ waypoints, fuelParams = {}, includeOptimi
 
     return {
         ...economics,
-        calculationEngine: routeDistanceResult.source,
+        calculationEngine: primaryRoute.source,
         waypoints,
+        geometry: primaryRoute.geometry,
+        roadSummary: primaryRoute.roadSummary,
+        routes: ranked.routes,
+        recommendedRouteIndex: ranked.recommendedRouteIndex,
+        priorityMode: ranked.priorityMode,
+        recommendationReason: ranked.recommendationReason,
         ...(optimization ? { optimization } : {})
     };
 }
@@ -450,6 +884,8 @@ module.exports = {
     calculateFallbackDistance,
     optimizeIntermediateStopsHaversine,
     computeFuelEconomics,
+    analyzeOsrmRouteCandidate,
+    scoreAndRankRoutes,
     calculateRouteAndFuel,
     setOsrmClientForTesting
 };

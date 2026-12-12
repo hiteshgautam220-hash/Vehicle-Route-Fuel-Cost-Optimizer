@@ -26,6 +26,7 @@ const { connectDB } = require('../config/db');
 const {
     computeFuelEconomics,
     calculateFallbackDistance,
+    analyzeOsrmRouteCandidate,
     calculateRouteAndFuel,
     setOsrmClientForTesting
 } = require('../services/routeService');
@@ -639,6 +640,137 @@ async function runTests() {
             optRes.optimization.savedCost > 0,
             `D1 stop optimizer reordered zig-zag route and saved ${optRes.optimization?.savedKm} km (₹${optRes.optimization?.savedCost})`
         );
+
+        // Stage 1: Multi-route alternatives & highway vs poor-road scoring
+        assert(
+            Array.isArray(calcRes.body.data.routes) && calcRes.body.data.routes.length === 2,
+            'Fallback 2-waypoint calculation exposes 2 route options for comparison'
+        );
+
+        const viaCalcRes = await request(app)
+            .post('/api/routes/calculate')
+            .send({
+                waypoints: [
+                    { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                    { name: 'Agra', lat: 27.1767, lng: 78.0081 },
+                    { name: 'Jaipur', lat: 26.9124, lng: 75.7873 }
+                ],
+                fuelType: 'petrol'
+            });
+        assert(
+            viaCalcRes.status === 200 &&
+            Array.isArray(viaCalcRes.body.data.routes) &&
+            viaCalcRes.body.data.routes.length === 2,
+            'Multi-stop (via) calculation also returns 2 route options for comparison'
+        );
+
+        const expresswayRaw = {
+            distance: 130000, // 130 km
+            duration: 6900,   // 115 mins (~67.8 km/h)
+            geometry: {
+                type: 'LineString',
+                coordinates: [[77.209, 28.6139], [77.55, 27.95], [78.0081, 27.1767]]
+            },
+            legs: [{
+                steps: [
+                    { distance: 110000, duration: 5400, ref: 'NE2', name: 'Yamuna Expressway', maneuver: { type: 'continue' } },
+                    { distance: 20000, duration: 1500, ref: 'NH44', name: 'Agra Bypass Highway', maneuver: { type: 'turn' } }
+                ]
+            }]
+        };
+        const poorRoadRaw = {
+            distance: 100000, // 100 km (shorter distance)
+            duration: 11100,  // 185 mins (~32.4 km/h)
+            geometry: {
+                type: 'LineString',
+                coordinates: [[77.209, 28.6139], [77.15, 27.85], [78.0081, 27.1767]]
+            },
+            legs: [{
+                steps: [
+                    { distance: 35000, duration: 4000, name: 'Village Link Road', maneuver: { type: 'turn' } },
+                    { distance: 35000, duration: 4000, name: 'Single Lane Bazar Marg', maneuver: { type: 'turn' } },
+                    { distance: 30000, duration: 3100, name: '', maneuver: { type: 'turn' } }
+                ]
+            }]
+        };
+
+        setOsrmClientForTesting({
+            fetchRoute: async (wps) => ({
+                distanceKm: 100,
+                durationMinutes: 185,
+                source: 'osrm_live_highway_engine',
+                // Deliberately put poor road first to prove ranking chooses expressway
+                routes: [
+                    analyzeOsrmRouteCandidate(poorRoadRaw, wps, 'osrm_live_highway_engine'),
+                    analyzeOsrmRouteCandidate(expresswayRaw, wps, 'osrm_live_highway_engine')
+                ]
+            }),
+            fetchTrip: async () => { throw new Error('Simulated OSRM offline'); }
+        });
+
+        const multiRouteRes = await request(app)
+            .post('/api/routes/calculate')
+            .send({
+                waypoints: [
+                    { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                    { name: 'Agra', lat: 27.1767, lng: 78.0081 }
+                ],
+                fuelType: 'cng',
+                fuelEfficiency: 25,
+                fuelPrice: 75.09
+            });
+        assert(multiRouteRes.status === 200, 'POST /api/routes/calculate returns 200 OK with multi-route analysis');
+        const mrData = multiRouteRes.body.data;
+        assert(
+            mrData.routes.length === 2 &&
+            mrData.distanceKm === 130 &&
+            mrData.routes[0].isRecommended === true &&
+            mrData.routes[0].roadSummary.highwayPercent >= 80 &&
+            mrData.routes[1].distanceKm === 100 &&
+            mrData.routes[1].roadSummary.roadQualityScore < mrData.routes[0].roadSummary.roadQualityScore,
+            `Stage 1 recommends 130 km Expressway (${mrData.routes?.[0]?.roadSummary?.highwayPercent}% highway) over 100 km poor road`
+        );
+        assert(
+            Array.isArray(mrData.geometry) && mrData.geometry.length === 3 && mrData.geometry[0][0] === 28.6139,
+            'Stage 1 converts GeoJSON [lng, lat] geometry into Leaflet [lat, lng] coordinates'
+        );
+        assert(
+            typeof mrData.recommendationReason === 'string' && mrData.recommendationReason.includes('+30 km'),
+            'Stage 1 returns clear recommendation reason explaining extra distance vs speed & road quality'
+        );
+
+        const shortestModeRes = await request(app)
+            .post('/api/routes/calculate')
+            .send({
+                waypoints: [
+                    { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                    { name: 'Agra', lat: 27.1767, lng: 78.0081 }
+                ],
+                priorityMode: 'shortest',
+                fuelType: 'cng',
+                fuelEfficiency: 25,
+                fuelPrice: 75.09
+            });
+        assert(
+            shortestModeRes.status === 200 && shortestModeRes.body.data.distanceKm === 100,
+            'priorityMode="shortest" ranks the 100 km shortest route first when explicitly requested'
+        );
+
+        const badPriorityRes = await request(app)
+            .post('/api/routes/calculate')
+            .send({
+                waypoints: [
+                    { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                    { name: 'Agra', lat: 27.1767, lng: 78.0081 }
+                ],
+                priorityMode: 'teleport'
+            });
+        assert(badPriorityRes.status === 400, 'POST /api/routes/calculate rejects invalid priorityMode with 400');
+
+        setOsrmClientForTesting({
+            fetchRoute: async (wps) => calculateFallbackDistance(wps),
+            fetchTrip: async () => { throw new Error('Simulated OSRM offline'); }
+        });
 
         // ----------------------------------------------------
         // 13. Disconnected Modes: Dev Fallback Ownership (A3) & Prod 503
