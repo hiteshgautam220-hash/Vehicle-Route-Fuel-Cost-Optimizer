@@ -1,8 +1,17 @@
 import { useMemo, useRef, useState } from 'react';
 import { CITY_FUEL_RATES } from '../data/defaults';
 
+const SORT_COMPARATORS = {
+  default: null,
+  city: (a, b) => a.city.localeCompare(b.city),
+  petrol: (a, b) => Number(a.petrol) - Number(b.petrol),
+  diesel: (a, b) => Number(a.diesel) - Number(b.diesel),
+  cng: (a, b) => Number(a.cng) - Number(b.cng)
+};
+
 export default function FuelRatesSection({ fuelRates, onApplyCityRate }) {
   const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState('default');
   const [scrollThumb, setScrollThumb] = useState({ width: 35, left: 0 });
   const sliderRef = useRef(null);
 
@@ -10,16 +19,22 @@ export default function FuelRatesSection({ fuelRates, onApplyCityRate }) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return rates;
-    return rates.filter(
-      (r) => r.city.toLowerCase().includes(q) || r.state.toLowerCase().includes(q)
-    );
-  }, [rates, search]);
+    const matched = q
+      ? rates.filter(
+          (r) => r.city.toLowerCase().includes(q) || r.state.toLowerCase().includes(q)
+        )
+      : rates;
+    const comparator = SORT_COMPARATORS[sortBy];
+    return comparator ? [...matched].sort(comparator) : matched;
+  }, [rates, search, sortBy]);
 
-  const maxPrice = useMemo(
-    () => Math.max(...rates.map((r) => Math.max(Number(r.petrol), Number(r.diesel), Number(r.cng)))),
-    [rates]
-  );
+  const maxPrice = useMemo(() => {
+    if (!rates.length) return 1;
+    return Math.max(
+      1,
+      ...rates.map((r) => Math.max(Number(r.petrol) || 0, Number(r.diesel) || 0, Number(r.cng) || 0))
+    );
+  }, [rates]);
 
   const insights = useMemo(() => {
     if (!rates.length) return null;
@@ -105,10 +120,33 @@ export default function FuelRatesSection({ fuelRates, onApplyCityRate }) {
             type="text"
             className="rates-search-input"
             placeholder="Search city or state (e.g. Mumbai, Gujarat)..."
+            aria-label="Search city or state"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          {search && (
+            <button
+              type="button"
+              className="rates-search-clear"
+              aria-label="Clear city search"
+              onClick={() => setSearch('')}
+            >
+              <i className="fas fa-times" />
+            </button>
+          )}
         </div>
+        <select
+          className="rates-sort-select"
+          aria-label="Sort fuel rates"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+        >
+          <option value="default">Sort: Featured</option>
+          <option value="city">City (A–Z)</option>
+          <option value="petrol">Cheapest Petrol</option>
+          <option value="diesel">Cheapest Diesel</option>
+          <option value="cng">Cheapest CNG</option>
+        </select>
         <div className="rates-city-count">
           <i className="fas fa-city" />
           <span>{filtered.length}</span> cities
@@ -120,6 +158,7 @@ export default function FuelRatesSection({ fuelRates, onApplyCityRate }) {
           type="button"
           className="rates-slider-arrow rates-arrow-left"
           title="Scroll left"
+          aria-label="Scroll city cards left"
           onClick={() => scrollByAmount(-358)}
         >
           <i className="fas fa-chevron-left" />
@@ -200,6 +239,7 @@ export default function FuelRatesSection({ fuelRates, onApplyCityRate }) {
           type="button"
           className="rates-slider-arrow rates-arrow-right"
           title="Scroll right"
+          aria-label="Scroll city cards right"
           onClick={() => scrollByAmount(358)}
         >
           <i className="fas fa-chevron-right" />
