@@ -64,6 +64,28 @@ const tripSchema = new mongoose.Schema({
         type: Number,
         required: [true, 'Total cost calculation is required']
     },
+    estimatedTollCost: {
+        type: Number,
+        default: 0
+    },
+    trueTripCost: {
+        type: Number,
+        default: 0
+    },
+    includeTolls: {
+        type: Boolean,
+        default: false
+    },
+    routeSummary: {
+        routeLabel: { type: String, default: '' },
+        roadQualityScore: { type: Number, default: 0 },
+        highwayPercent: { type: Number, default: 0 },
+        averageSpeedKmh: { type: Number, default: 0 },
+        corridorNames: { type: [String], default: [] },
+        calculationEngine: { type: String, default: '' },
+        priorityMode: { type: String, default: 'balanced' },
+        selectedRouteIndex: { type: Number, default: 0 }
+    },
     fuelQuantity: {
         type: Number,
         default: 0

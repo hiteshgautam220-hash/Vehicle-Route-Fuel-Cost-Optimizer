@@ -25,6 +25,7 @@ const mongoose = require('mongoose');
 const { connectDB } = require('../config/db');
 const {
     computeFuelEconomics,
+    estimateHighwayToll,
     calculateFallbackDistance,
     analyzeOsrmRouteCandidate,
     calculateRouteAndFuel,
@@ -766,6 +767,65 @@ async function runTests() {
                 priorityMode: 'teleport'
             });
         assert(badPriorityRes.status === 400, 'POST /api/routes/calculate rejects invalid priorityMode with 400');
+
+        // Stage 2: FASTag toll estimator + saving selected route & routeSummary to MongoDB
+        const hwyToll = estimateHighwayToll({ distanceKm: 130, highwayPercent: 85, roadQualityScore: 88 });
+        const localToll = estimateHighwayToll({ distanceKm: 100, highwayPercent: 18, roadQualityScore: 34 });
+        assert(
+            hwyToll.hasTolls === true && hwyToll.estimatedTollCost === 171 && localToll.hasTolls === false && localToll.estimatedTollCost === 0,
+            `Stage 2 FASTag toll estimator charges ₹${hwyToll.estimatedTollCost} on 85% highway vs ₹0 on local road`
+        );
+
+        const stage2ExpTripRes = await request(app)
+            .post('/api/trips')
+            .set('Authorization', `Bearer ${authToken}`)
+            .send({
+                title: 'Delhi Agra Expressway Choice',
+                origin: { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                destination: { name: 'Agra', lat: 27.1767, lng: 78.0081 },
+                fuelType: 'cng',
+                fuelEfficiency: 25,
+                fuelPrice: 75.09,
+                priorityMode: 'balanced',
+                selectedRouteIndex: 0,
+                includeTolls: true
+            });
+        assert(stage2ExpTripRes.status === 201, 'POST /api/trips saves Route 1 (Expressway) with tolls');
+        const expTrip = stage2ExpTripRes.body.trip;
+        assert(
+            expTrip.distanceKm === 130 &&
+            expTrip.estimatedTollCost > 0 &&
+            expTrip.includeTolls === true &&
+            expTrip.trueTripCost === Math.round((expTrip.totalCost + expTrip.estimatedTollCost) * 100) / 100 &&
+            expTrip.routeSummary?.highwayPercent >= 80 &&
+            expTrip.routeSummary?.selectedRouteIndex === 0,
+            `Stage 2 persisted Expressway routeSummary & trueTripCost (₹${expTrip.trueTripCost} = ₹${expTrip.totalCost} + ₹${expTrip.estimatedTollCost} toll)`
+        );
+
+        const stage2AltTripRes = await request(app)
+            .post('/api/trips')
+            .set('Authorization', `Bearer ${authToken}`)
+            .send({
+                title: 'Delhi Agra Shorter Local Choice',
+                origin: { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                destination: { name: 'Agra', lat: 27.1767, lng: 78.0081 },
+                fuelType: 'cng',
+                fuelEfficiency: 25,
+                fuelPrice: 75.09,
+                priorityMode: 'balanced',
+                selectedRouteIndex: 1,
+                includeTolls: false
+            });
+        assert(
+            stage2AltTripRes.status === 201 &&
+            stage2AltTripRes.body.trip.distanceKm === 100 &&
+            stage2AltTripRes.body.trip.estimatedTollCost === 0 &&
+            stage2AltTripRes.body.trip.routeSummary?.selectedRouteIndex === 1,
+            'Stage 2 server recalculates and saves chosen alternative route (100 km local road, ₹0 toll)'
+        );
+
+        await request(app).delete(`/api/trips/${expTrip._id}`).set('Authorization', `Bearer ${authToken}`);
+        await request(app).delete(`/api/trips/${stage2AltTripRes.body.trip._id}`).set('Authorization', `Bearer ${authToken}`);
 
         setOsrmClientForTesting({
             fetchRoute: async (wps) => calculateFallbackDistance(wps),

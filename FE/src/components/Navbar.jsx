@@ -1,5 +1,6 @@
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 
 export default function Navbar({
   activeSection,
@@ -10,6 +11,7 @@ export default function Navbar({
 }) {
   const { user, openAuthModal, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const { showToast } = useToast();
 
   const initials = user?.name
     ? user.name.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase()
@@ -157,7 +159,14 @@ export default function Navbar({
                     </li>
                     <li><hr className="dropdown-divider" /></li>
                     <li>
-                      <button type="button" className="dropdown-item text-danger small fw-semibold" onClick={logout}>
+                      <button
+                        type="button"
+                        className="dropdown-item text-danger small fw-semibold"
+                        onClick={async () => {
+                          await logout();
+                          showToast('Signed out of RouteWise.', 'info');
+                        }}
+                      >
                         <i className="fas fa-sign-out-alt me-2" /> Sign Out
                       </button>
                     </li>

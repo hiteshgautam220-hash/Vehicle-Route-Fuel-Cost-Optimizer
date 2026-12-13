@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { api } from './api/client';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -9,11 +9,12 @@ import LandingHero from './components/LandingHero';
 import RoutePlanner from './components/RoutePlanner';
 import FuelSimulator from './components/FuelSimulator';
 import FuelRatesSection from './components/FuelRatesSection';
-import SavedTripsSection from './components/SavedTripsSection';
 import FeedbackSection from './components/FeedbackSection';
 import Footer from './components/Footer';
-import AuthModal from './components/AuthModal';
-import ProfileModal from './components/ProfileModal';
+
+const SavedTripsSection = lazy(() => import('./components/SavedTripsSection'));
+const AuthModal = lazy(() => import('./components/AuthModal'));
+const ProfileModal = lazy(() => import('./components/ProfileModal'));
 
 const SECTIONS = ['optimizer', 'comparison', 'rates', 'about'];
 
@@ -117,6 +118,9 @@ function RouteWiseShell() {
       fuelType: trip.fuelType || 'cng',
       fuelEfficiency: trip.fuelEfficiency,
       fuelPrice: trip.fuelPrice,
+      priorityMode: trip.routeSummary?.priorityMode || 'balanced',
+      selectedRouteIndex: trip.routeSummary?.selectedRouteIndex ?? 0,
+      includeTolls: Boolean(trip.includeTolls),
       _ts: Date.now()
     });
     navigateToSection('optimizer');
@@ -161,16 +165,18 @@ function RouteWiseShell() {
         healthStatus={healthStatus}
       />
 
-      <SavedTripsSection
-        open={savedModalOpen}
-        onClose={() => setSavedModalOpen(false)}
-        refreshKey={savedRefreshKey}
-        onCountChange={setSavedCount}
-        onLoadTrip={handleLoadSavedTrip}
-      />
+      <Suspense fallback={null}>
+        <SavedTripsSection
+          open={savedModalOpen}
+          onClose={() => setSavedModalOpen(false)}
+          refreshKey={savedRefreshKey}
+          onCountChange={setSavedCount}
+          onLoadTrip={handleLoadSavedTrip}
+        />
 
-      <AuthModal onAuthSuccess={() => setSavedRefreshKey((k) => k + 1)} />
-      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+        <AuthModal onAuthSuccess={() => setSavedRefreshKey((k) => k + 1)} />
+        <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      </Suspense>
     </div>
   );
 }

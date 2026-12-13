@@ -940,4 +940,57 @@
     border: 1px solid rgba(245, 158, 11, 0.35);
 }
 
+.toll-toggle-btn.active {
+    background: #059669 !important;
+    border-color: #059669 !important;
+    color: #ffffff !important;
+}
+
+@media (max-width: 575.98px) {
+    .route-options-grid {
+        grid-template-columns: 1fr;
+    }
+    .route-distance-hero-stat {
+        text-align: left;
+    }
+    .route-distance-large-num {
+        font-size: 28px;
+    }
+    .hero-pad-dist-chip {
+        width: 100%;
+        justify-content: space-between;
+    }
+    .map-distance-header-banner {
+        top: 8px;
+        left: 8px;
+        right: 8px;
+        padding: 7px 10px;
+    }
+}
+
+@media print {
+    body * {
+        visibility: hidden !important;
+    }
+    .trip-report-modal-overlay,
+    .trip-report-printable,
+    .trip-report-printable * {
+        visibility: visible !important;
+    }
+    .trip-report-modal-overlay {
+        position: static !important;
+        background: #ffffff !important;
+    }
+    .trip-report-printable {
+        box-shadow: none !important;
+        border: none !important;
+        color: #0f172a !important;
+        background: #ffffff !important;
+    }
+    .no-print {
+        display: none !important;
+    }
+}
+
+
 

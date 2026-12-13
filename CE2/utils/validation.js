@@ -144,6 +144,9 @@ const createTripSchema = z.object({
         diesel: positiveFiniteNumber('Diesel efficiency', 500),
         cng: positiveFiniteNumber('CNG efficiency', 500)
     }).partial().optional(),
+    priorityMode: z.enum(['balanced', 'fastest', 'cheapest', 'shortest']).optional(),
+    selectedRouteIndex: z.number().int().min(0).max(4).optional(),
+    includeTolls: z.boolean().optional(),
     cityName: z.string().trim().max(100).optional(),
     notes: z.string().trim().max(500).optional()
 });

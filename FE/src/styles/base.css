@@ -607,8 +607,8 @@ input[type="number"].form-control { font-family: var(--mono); font-weight: 600; 
     border-color: #334155 !important;
 }
 
-[data-theme="dark"] .journey-point-box {
-    background-color: #1e293b;
+[data-theme="dark"] .from-to-container {
+    background-color: #0f172a;
     border-color: #334155;
 }
 
@@ -698,6 +698,24 @@ input[type="number"].form-control { font-family: var(--mono); font-weight: 600; 
     border-color: #334155;
 }
 
+[data-theme="dark"] .table-light th,
+[data-theme="dark"] .table-light td,
+[data-theme="dark"] thead.table-light th {
+    background-color: #1e293b !important;
+    color: #cbd5e1 !important;
+    border-color: #334155 !important;
+}
+
+[data-theme="dark"] tr.table-success td {
+    background-color: rgba(16, 185, 129, 0.16) !important;
+    color: #6ee7b7 !important;
+}
+
+[data-theme="dark"] tr.table-primary td {
+    background-color: rgba(37, 99, 235, 0.18) !important;
+    color: #93c5fd !important;
+}
+
 [data-theme="dark"] .rates-table-wrap thead th {
     background: #1e293b;
     color: #94a3b8;
@@ -778,6 +796,21 @@ input[type="number"].form-control { font-family: var(--mono); font-weight: 600; 
     .fuel-comp-grid { grid-template-columns: 1fr !important; }
     .comp-hero, .about-hero-card, .auth-hero-side, .auth-form-side { padding: 26px 20px; }
     #map { height: 340px; }
+}
+
+@media (max-width: 575.98px) {
+    .custom-toast-container {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+    }
+    .custom-toast {
+        min-width: 0;
+        max-width: 100%;
+    }
+    .card-body-custom {
+        padding: 15px !important;
+    }
 }
 
 

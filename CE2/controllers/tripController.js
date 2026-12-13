@@ -90,8 +90,10 @@ async function createTrip(req, res, next) {
             : (mergedRates[fuelType] || cityRates.cng);
 
         const waypoints = [data.origin, ...(data.stops || []), data.destination];
+        const priorityMode = data.priorityMode || 'balanced';
         const calculated = await calculateRouteAndFuel({
             waypoints,
+            priorityMode,
             fuelParams: {
                 fuelType,
                 fuelEfficiency,
@@ -102,21 +104,51 @@ async function createTrip(req, res, next) {
             includeOptimization: false
         });
 
+        const hasChosenIndex =
+            Array.isArray(calculated.routes) &&
+            data.selectedRouteIndex !== undefined &&
+            data.selectedRouteIndex >= 0 &&
+            data.selectedRouteIndex < calculated.routes.length;
+        const chosenIdx = hasChosenIndex ? data.selectedRouteIndex : 0;
+        const chosenRoute = Array.isArray(calculated.routes) ? calculated.routes[chosenIdx] : null;
+        const chosenEcon = chosenRoute?.economics || calculated;
+        const chosenRoad = chosenRoute?.roadSummary || calculated.roadSummary || {};
+        const chosenDistKm = chosenRoute ? chosenRoute.distanceKm : calculated.distanceKm;
+        const chosenDurMin = chosenRoute ? chosenRoute.durationMinutes : calculated.durationMinutes;
+        const estimatedTollCost = Number(chosenEcon.estimatedTollCost) || 0;
+        const includeTolls = Boolean(data.includeTolls);
+        const trueTripCost = includeTolls
+            ? Math.round((chosenEcon.totalCost + estimatedTollCost) * 100) / 100
+            : chosenEcon.totalCost;
+
         const tripData = {
             user: req.user._id,
             title: data.title,
             origin: data.origin,
             destination: data.destination,
             stops: data.stops || [],
-            distanceKm: calculated.distanceKm > 0 ? calculated.distanceKm : 0.1,
-            durationMinutes: calculated.durationMinutes,
+            distanceKm: chosenDistKm > 0 ? chosenDistKm : 0.1,
+            durationMinutes: chosenDurMin,
             fuelType,
             fuelEfficiency,
             fuelPrice,
-            totalCost: calculated.totalCost,
-            fuelQuantity: calculated.fuelQuantity,
-            co2EmissionsKg: calculated.co2EmissionsKg,
-            comparison: calculated.comparison,
+            totalCost: chosenEcon.totalCost,
+            estimatedTollCost,
+            trueTripCost,
+            includeTolls,
+            routeSummary: {
+                routeLabel: chosenRoute?.label || chosenRoad.roadClassLabel || '',
+                roadQualityScore: chosenRoad.roadQualityScore || 0,
+                highwayPercent: chosenRoad.highwayPercent || 0,
+                averageSpeedKmh: chosenRoad.averageSpeedKmh || 0,
+                corridorNames: Array.isArray(chosenRoad.corridorNames) ? chosenRoad.corridorNames : [],
+                calculationEngine: chosenRoute?.source || calculated.calculationEngine || '',
+                priorityMode,
+                selectedRouteIndex: chosenIdx
+            },
+            fuelQuantity: chosenEcon.fuelQuantity,
+            co2EmissionsKg: chosenEcon.co2EmissionsKg,
+            comparison: chosenEcon.comparison,
             cityName: data.cityName || 'Reference',
             notes: data.notes || ''
         };

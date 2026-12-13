@@ -1,7 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+
+const TripReportModal = lazy(() => import('./TripReportModal'));
 import { api } from '../api/client';
-import { CITY_FUEL_RATES, FALLBACK_CITIES, FEATURED_ROUTES, FUEL_DEFAULTS } from '../data/defaults';
+import {
+  AC_LOAD_MODIFIERS,
+  CITY_FUEL_RATES,
+  FALLBACK_CITIES,
+  FEATURED_ROUTES,
+  FUEL_DEFAULTS,
+  VEHICLE_CLASSES
+} from '../data/defaults';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
@@ -97,6 +106,16 @@ async function resolveCityByName(name, currentWp) {
   return null;
 }
 
+function getAdjustedEfficiencies(vehicleClassId, loadModeId) {
+  const vc = VEHICLE_CLASSES.find((v) => v.id === vehicleClassId) || VEHICLE_CLASSES[1];
+  const mod = AC_LOAD_MODIFIERS.find((m) => m.id === loadModeId) || AC_LOAD_MODIFIERS[0];
+  return {
+    petrol: Math.round(vc.efficiencies.petrol * mod.factor * 10) / 10,
+    diesel: Math.round(vc.efficiencies.diesel * mod.factor * 10) / 10,
+    cng: Math.round(vc.efficiencies.cng * mod.factor * 10) / 10
+  };
+}
+
 function formatDuration(minutes) {
   const total = Math.max(0, Math.round(Number(minutes) || 0));
   const hrs = Math.floor(total / 60);
@@ -132,6 +151,8 @@ export default function RoutePlanner({
   const [newStopText, setNewStopText] = useState('');
   const [selectedCityRate, setSelectedCityRate] = useState('New Delhi');
   const [fuelType, setFuelType] = useState('cng');
+  const [vehicleClass, setVehicleClass] = useState('sedan');
+  const [loadMode, setLoadMode] = useState('standard');
   const [fuelEfficiency, setFuelEfficiency] = useState('25');
   const [fuelPrice, setFuelPrice] = useState('75.09');
 
@@ -140,6 +161,8 @@ export default function RoutePlanner({
   const [result, setResult] = useState(null);
   const [priorityMode, setPriorityMode] = useState('balanced');
   const [selectedRouteIdx, setSelectedRouteIdx] = useState(0);
+  const [includeTolls, setIncludeTolls] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [showOptBanner, setShowOptBanner] = useState(true);
   const [tripNotes, setTripNotes] = useState('');
   const [pendingSaveAfterAuth, setPendingSaveAfterAuth] = useState(false);
@@ -274,7 +297,14 @@ export default function RoutePlanner({
     if (presetTrigger.fuelType) setFuelType(presetTrigger.fuelType);
     if (presetTrigger.fuelEfficiency) setFuelEfficiency(String(presetTrigger.fuelEfficiency));
     if (presetTrigger.fuelPrice) setFuelPrice(String(presetTrigger.fuelPrice));
-    runCalculation([presetTrigger.origin, ...(presetTrigger.stops || []), presetTrigger.destination]);
+    const nextPriority = presetTrigger.priorityMode || priorityMode;
+    if (presetTrigger.priorityMode) setPriorityMode(presetTrigger.priorityMode);
+    if (typeof presetTrigger.includeTolls === 'boolean') setIncludeTolls(presetTrigger.includeTolls);
+    runCalculation(
+      [presetTrigger.origin, ...(presetTrigger.stops || []), presetTrigger.destination],
+      nextPriority,
+      presetTrigger.selectedRouteIndex
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presetTrigger]);
 
@@ -297,11 +327,25 @@ export default function RoutePlanner({
 
   const handleFuelTypeChange = (nextFuel) => {
     setFuelType(nextFuel);
-    const defaults = FUEL_DEFAULTS[nextFuel] || FUEL_DEFAULTS.cng;
-    setFuelEfficiency(String(defaults.efficiency));
-    const cityObj = activeRates.find((c) => c.city.toLowerCase() === selectedCityRate.toLowerCase());
     const key = nextFuel === 'compare' ? 'cng' : nextFuel;
-    setFuelPrice(String(cityObj ? cityObj[key] : defaults.price));
+    const adj = getAdjustedEfficiencies(vehicleClass, loadMode);
+    setFuelEfficiency(String(adj[key] || FUEL_DEFAULTS[key].efficiency));
+    const cityObj = activeRates.find((c) => c.city.toLowerCase() === selectedCityRate.toLowerCase());
+    setFuelPrice(String(cityObj ? cityObj[key] : FUEL_DEFAULTS[key].price));
+  };
+
+  const handleVehicleClassChange = (nextClass) => {
+    setVehicleClass(nextClass);
+    const key = fuelType === 'compare' ? 'cng' : fuelType;
+    const adj = getAdjustedEfficiencies(nextClass, loadMode);
+    setFuelEfficiency(String(adj[key]));
+  };
+
+  const handleLoadModeChange = (nextLoad) => {
+    setLoadMode(nextLoad);
+    const key = fuelType === 'compare' ? 'cng' : fuelType;
+    const adj = getAdjustedEfficiencies(vehicleClass, nextLoad);
+    setFuelEfficiency(String(adj[key]));
   };
 
   const handleCityRateChange = (cityName) => {
@@ -362,7 +406,7 @@ export default function RoutePlanner({
     setNewStopText('');
   };
 
-  const runCalculation = async (overrideWaypoints = null, overridePriority = null) => {
+  const runCalculation = async (overrideWaypoints = null, overridePriority = null, overrideSelectedIdx = null) => {
     const eff = Number(fuelEfficiency);
     const price = Number(fuelPrice);
     if (!Number.isFinite(eff) || eff <= 0 || !Number.isFinite(price) || price <= 0) {
@@ -389,6 +433,7 @@ export default function RoutePlanner({
       : { petrol: 94.72, diesel: 87.62, cng: 75.09 };
 
     const activePriority = overridePriority || priorityMode;
+    const efficienciesPayload = getAdjustedEfficiencies(vehicleClass, loadMode);
     setCalculating(true);
     try {
       const res = await api.routes.calculate({
@@ -397,15 +442,23 @@ export default function RoutePlanner({
         fuelType,
         fuelEfficiency: eff,
         fuelPrice: price,
-        rates: ratesPayload
+        rates: ratesPayload,
+        efficiencies: efficienciesPayload
       });
       setResult(res.data);
-      setSelectedRouteIdx(res.data.recommendedRouteIndex ?? 0);
+      const routesCount = Array.isArray(res.data.routes) ? res.data.routes.length : 0;
+      const nextIdx =
+        overrideSelectedIdx !== null &&
+        overrideSelectedIdx !== undefined &&
+        overrideSelectedIdx >= 0 &&
+        overrideSelectedIdx < routesCount
+          ? overrideSelectedIdx
+          : (res.data.recommendedRouteIndex ?? 0);
+      setSelectedRouteIdx(nextIdx);
       setShowOptBanner(true);
-      const altCount = Array.isArray(res.data.routes) ? res.data.routes.length : 1;
       showToast(
-        altCount > 1
-          ? `Found ${altCount} route options — Best: ${res.data.distanceKm} km!`
+        routesCount > 1
+          ? `Found ${routesCount} route options — ready to compare!`
           : `RouteWise Distance: ${res.data.distanceKm} km calculated!`,
         'success'
       );
@@ -472,6 +525,10 @@ export default function RoutePlanner({
         fuelType,
         fuelEfficiency: Number(fuelEfficiency),
         fuelPrice: Number(fuelPrice),
+        efficiencies: getAdjustedEfficiencies(vehicleClass, loadMode),
+        priorityMode,
+        selectedRouteIndex: selectedRouteIdx,
+        includeTolls,
         cityName: selectedCityRate === 'custom' ? 'Reference (Delhi)' : selectedCityRate,
         notes: tripNotes.trim()
       });
@@ -492,7 +549,15 @@ export default function RoutePlanner({
   const activeEconomics = activeRoute?.economics || result;
   const activeComparison = activeEconomics?.comparison || result?.comparison;
   const activeRoadSummary = activeRoute?.roadSummary || result?.roadSummary;
+  const activeTollCost = Number(activeEconomics?.estimatedTollCost) || 0;
+  const appliedToll = includeTolls ? activeTollCost : 0;
   const durationText = formatDuration(activeDurationMinutes);
+  const activeVehicleObj = VEHICLE_CLASSES.find((v) => v.id === vehicleClass) || VEHICLE_CLASSES[1];
+  const activeFuelKey = fuelType === 'compare' ? 'cng' : fuelType;
+  const activeLoadObj = AC_LOAD_MODIFIERS.find((m) => m.id === loadMode) || AC_LOAD_MODIFIERS[0];
+  const singleTankRangeKm = activeVehicleObj.tankRangeKm[activeFuelKey] || 240;
+  const needsRefuelAlert = Boolean(result && activeDistanceKm > singleTankRangeKm);
+  const estimatedRefuelStops = needsRefuelAlert ? Math.max(1, Math.ceil(activeDistanceKm / singleTankRangeKm) - 1) : 0;
 
   return (
     <section id="view-optimizer" className="tab-view-container active-tab">
@@ -711,8 +776,44 @@ export default function RoutePlanner({
                 </span>
                 <h5 className="m-0 fw-bold">Vehicle &amp; fuel rates</h5>
               </div>
+              <span className="badge bg-light text-dark border" style={{ fontSize: '0.7rem' }}>
+                {activeVehicleObj.label} &bull; ~{singleTankRangeKm} km tank
+              </span>
             </div>
             <div className="card-body-custom">
+              <div className="mb-3">
+                <label className="form-label small fw-semibold text-muted mb-1">Vehicle Class Preset</label>
+                <div className="priority-pill-group">
+                  {VEHICLE_CLASSES.map((vc) => (
+                    <button
+                      key={vc.id}
+                      type="button"
+                      className={`priority-pill-btn ${vehicleClass === vc.id ? 'active' : ''}`}
+                      onClick={() => handleVehicleClassChange(vc.id)}
+                    >
+                      <i className={`fas ${vc.icon} me-1`} />
+                      {vc.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label small fw-semibold text-muted mb-1">Driving Load / AC Mode</label>
+                <div className="priority-pill-group">
+                  {AC_LOAD_MODIFIERS.map((mod) => (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      className={`priority-pill-btn ${loadMode === mod.id ? 'active' : ''}`}
+                      onClick={() => handleLoadModeChange(mod.id)}
+                    >
+                      {mod.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <label className="form-label small fw-semibold text-muted mb-2">Primary Vehicle Fuel</label>
               <div className="fuel-type-selector">
                 {[
@@ -847,14 +948,24 @@ export default function RoutePlanner({
                 <h6 className="m-0 fw-bold">
                   <i className="fas fa-flag-checkered me-2" />Distance, fuel quantity &amp; cost
                 </h6>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-primary"
-                  disabled={saving}
-                  onClick={handleSaveTrip}
-                >
-                  <i className="fas fa-save me-1" /> {saving ? 'Saving...' : 'Save Trip'}
-                </button>
+                <div className="d-flex gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary"
+                    disabled={!result}
+                    onClick={() => setReportOpen(true)}
+                  >
+                    <i className="fas fa-file-invoice me-1" /> Trip Report
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary"
+                    disabled={saving}
+                    onClick={handleSaveTrip}
+                  >
+                    <i className="fas fa-save me-1" /> {saving ? 'Saving...' : 'Save Trip'}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -959,17 +1070,28 @@ export default function RoutePlanner({
                           <i className="fas fa-code-branch text-primary me-1" />
                           Compare Route Options ({routesList.length}) <span className="text-muted fw-normal">— click a card or map line</span>
                         </div>
-                        <div className="priority-pill-group">
-                          {PRIORITY_OPTIONS.map((opt) => (
-                            <button
-                              key={`res-${opt.id}`}
-                              type="button"
-                              className={`priority-pill-btn ${priorityMode === opt.id ? 'active' : ''}`}
-                              onClick={() => handlePriorityChange(opt.id)}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
+                        <div className="d-flex flex-wrap align-items-center gap-2">
+                          <button
+                            type="button"
+                            className={`priority-pill-btn toll-toggle-btn ${includeTolls ? 'active' : ''}`}
+                            onClick={() => setIncludeTolls((v) => !v)}
+                            title="Add estimated Indian FASTag highway toll to total cost"
+                          >
+                            <i className="fas fa-road me-1" />
+                            FASTag Tolls: {includeTolls ? 'Included' : 'Off'}
+                          </button>
+                          <div className="priority-pill-group">
+                            {PRIORITY_OPTIONS.map((opt) => (
+                              <button
+                                key={`res-${opt.id}`}
+                                type="button"
+                                className={`priority-pill-btn ${priorityMode === opt.id ? 'active' : ''}`}
+                                onClick={() => handlePriorityChange(opt.id)}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       </div>
 
@@ -991,7 +1113,7 @@ export default function RoutePlanner({
                                   Route {idx + 1}: {routeOpt.label}
                                 </span>
                                 <span className="badge bg-light text-dark border" style={{ fontSize: '0.68rem' }}>
-                                  Quality {q}/100
+                                  Score {routeOpt.score}
                                 </span>
                               </div>
 
@@ -1024,7 +1146,7 @@ export default function RoutePlanner({
 
                               <div>
                                 <div className="small text-muted d-flex justify-content-between">
-                                  <span>{routeOpt.roadSummary?.highwayPercent ?? 0}% Highway</span>
+                                  <span>{routeOpt.roadSummary?.highwayPercent ?? 0}% Hwy &bull; Q{q}/100</span>
                                   <span>Avg {routeOpt.roadSummary?.averageSpeedKmh ?? 0} km/h</span>
                                 </div>
                                 <div className="route-quality-track">
@@ -1037,19 +1159,26 @@ export default function RoutePlanner({
 
                               <div className="route-card-fuel-split">
                                 <div>
-                                  <div className="text-muted">Distance Fuel ({(fuelType === 'compare' ? 'cng' : fuelType).toUpperCase()})</div>
+                                  <div className="text-muted">
+                                    {includeTolls ? 'Fuel + Toll' : `Distance Fuel (${(fuelType === 'compare' ? 'cng' : fuelType).toUpperCase()})`}
+                                  </div>
                                   <strong>
                                     ₹{(
-                                      routeOpt.economics?.selectedFuel === fuelType
+                                      (routeOpt.economics?.selectedFuel === fuelType
                                         ? routeOpt.economics?.totalCost
-                                        : routeOpt.economics?.comparison?.[fuelType === 'compare' ? 'cng' : fuelType]?.cost ?? routeOpt.economics?.totalCost
+                                        : routeOpt.economics?.comparison?.[fuelType === 'compare' ? 'cng' : fuelType]?.cost ?? routeOpt.economics?.totalCost) +
+                                      (includeTolls ? (routeOpt.economics?.estimatedTollCost || 0) : 0)
                                     )?.toFixed(0)}
                                   </strong>
                                 </div>
                                 <div className="text-end" title="Adjusted for highway vs stop-and-go traffic mileage">
-                                  <div className="text-muted">Road-Adj. Est.</div>
+                                  <div className="text-muted">
+                                    {routeOpt.economics?.estimatedTollCost > 0
+                                      ? `Est. Toll: ₹${routeOpt.economics.estimatedTollCost}`
+                                      : 'Toll-Free Est.'}
+                                  </div>
                                   <strong>
-                                    ~₹{(
+                                    Real Fuel ~₹{(
                                       (routeOpt.economics?.selectedFuel === fuelType
                                         ? routeOpt.economics?.effectiveTotalCost
                                         : (routeOpt.economics?.comparison?.[fuelType === 'compare' ? 'cng' : fuelType]?.cost ?? routeOpt.economics?.totalCost) / (routeOpt.roadSummary?.efficiencyMultiplier || 1))
@@ -1131,10 +1260,26 @@ export default function RoutePlanner({
                     </div>
                   </div>
 
+                  {needsRefuelAlert && (
+                    <div className="alert alert-warning border-warning d-flex align-items-start gap-2 mb-3 small">
+                      <i className="fas fa-gas-pump mt-1 text-warning" />
+                      <div>
+                        <strong>Tank Range Notice ({activeVehicleObj.label} &bull; {activeFuelKey.toUpperCase()}):</strong>{' '}
+                        This {activeDistanceKm.toFixed(0)} km route exceeds a typical single-tank range (~{singleTankRangeKm} km). Plan at least{' '}
+                        <strong>{estimatedRefuelStops} refuel stop{estimatedRefuelStops > 1 ? 's' : ''}</strong> along the way.
+                      </div>
+                    </div>
+                  )}
+
                   <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                     <div className="fw-bold text-dark small">
                       <i className="fas fa-gas-pump text-primary me-1" />
-                      Fuel Cost for Route {selectedRouteIdx + 1} ({activeDistanceKm.toFixed(1)} km)
+                      {includeTolls ? 'Fuel + Toll' : 'Fuel Cost'} for Route {selectedRouteIdx + 1} ({activeDistanceKm.toFixed(1)} km)
+                      {appliedToll > 0 && (
+                        <span className="badge bg-info-subtle text-dark border ms-2" style={{ fontSize: '0.68rem' }}>
+                          Incl. ₹{appliedToll} Toll
+                        </span>
+                      )}
                       {routesList.length > 1 && (
                         <span className="text-muted fw-normal"> &mdash; click a card to focus fuel</span>
                       )}
@@ -1155,11 +1300,12 @@ export default function RoutePlanner({
                     >
                       <div>
                         <div className="fuel-card-title"><i className="fas fa-gas-pump" /> Petrol</div>
-                        <div className="fuel-card-cost">₹{activeComparison.petrol.cost.toFixed(2)}</div>
+                        <div className="fuel-card-cost">₹{(activeComparison.petrol.cost + appliedToll).toFixed(2)}</div>
                       </div>
                       <div className="fuel-card-details-box">
                         <div className="fuel-card-row"><span>Amount Needed:</span><strong>{activeComparison.petrol.quantityL.toFixed(1)} L</strong></div>
                         <div className="fuel-card-row"><span>Running Cost:</span><span>₹{activeComparison.petrol.costPerKm.toFixed(2)} / km</span></div>
+                        {appliedToll > 0 && <div className="fuel-card-row"><span>FASTag Toll Est.:</span><span>+₹{appliedToll}</span></div>}
                         <div className="fuel-card-row"><span>CO₂ Impact:</span><span>{activeComparison.petrol.co2Kg} kg</span></div>
                       </div>
                     </div>
@@ -1173,11 +1319,12 @@ export default function RoutePlanner({
                     >
                       <div>
                         <div className="fuel-card-title"><i className="fas fa-truck" /> Diesel</div>
-                        <div className="fuel-card-cost">₹{activeComparison.diesel.cost.toFixed(2)}</div>
+                        <div className="fuel-card-cost">₹{(activeComparison.diesel.cost + appliedToll).toFixed(2)}</div>
                       </div>
                       <div className="fuel-card-details-box">
                         <div className="fuel-card-row"><span>Amount Needed:</span><strong>{activeComparison.diesel.quantityL.toFixed(1)} L</strong></div>
                         <div className="fuel-card-row"><span>Running Cost:</span><span>₹{activeComparison.diesel.costPerKm.toFixed(2)} / km</span></div>
+                        {appliedToll > 0 && <div className="fuel-card-row"><span>FASTag Toll Est.:</span><span>+₹{appliedToll}</span></div>}
                         <div className="fuel-card-row"><span>CO₂ Impact:</span><span>{activeComparison.diesel.co2Kg} kg</span></div>
                       </div>
                     </div>
@@ -1192,11 +1339,12 @@ export default function RoutePlanner({
                       <span className="fuel-best-badge">BEST VALUE</span>
                       <div>
                         <div className="fuel-card-title"><i className="fas fa-leaf" /> CNG</div>
-                        <div className="fuel-card-cost">₹{activeComparison.cng.cost.toFixed(2)}</div>
+                        <div className="fuel-card-cost">₹{(activeComparison.cng.cost + appliedToll).toFixed(2)}</div>
                       </div>
                       <div className="fuel-card-details-box">
                         <div className="fuel-card-row"><span>Amount Needed:</span><strong className="text-success">{activeComparison.cng.quantityKg.toFixed(1)} kg</strong></div>
                         <div className="fuel-card-row"><span>Running Cost:</span><span className="text-success fw-bold">₹{activeComparison.cng.costPerKm.toFixed(2)} / km</span></div>
+                        {appliedToll > 0 && <div className="fuel-card-row"><span>FASTag Toll Est.:</span><span>+₹{appliedToll}</span></div>}
                         <div className="fuel-card-row"><span>CO₂ Impact:</span><span>{activeComparison.cng.co2Kg} kg</span></div>
                       </div>
                     </div>
@@ -1204,9 +1352,9 @@ export default function RoutePlanner({
 
                   <div className="savings-banner">
                     <div className="savings-banner-text">
-                      <i className="fas fa-leaf me-1 text-warning" />
+                      <i className="fas fa-leaf me-1 text-success" />
                       <strong>CNG Green Savings:</strong> Save{' '}
-                      <span className="fw-bold text-white">₹{activeComparison.savingsVsPetrol.toFixed(2)}</span> (
+                      <span className="fw-bold">₹{activeComparison.savingsVsPetrol.toFixed(2)}</span> (
                       {activeComparison.savingsPercent}%) vs Petrol on this {activeDistanceKm.toFixed(0)} km journey!
                     </div>
                     <div className="savings-banner-amount">Save Budget</div>
@@ -1236,6 +1384,24 @@ export default function RoutePlanner({
           </div>
         </div>
       </div>
+
+      <Suspense fallback={null}>
+        <TripReportModal
+          open={reportOpen}
+          onClose={() => setReportOpen(false)}
+          result={result}
+          activeRoute={activeRoute}
+          routesList={routesList}
+          selectedRouteIdx={selectedRouteIdx}
+          includeTolls={includeTolls}
+          appliedToll={appliedToll}
+          vehicleLabel={activeVehicleObj.label}
+          loadLabel={activeLoadObj.label}
+          fuelType={fuelType}
+          selectedCityRate={selectedCityRate}
+          durationText={durationText}
+        />
+      </Suspense>
     </section>
   );
 }

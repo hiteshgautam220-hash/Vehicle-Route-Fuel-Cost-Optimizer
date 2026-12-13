@@ -58,6 +58,50 @@ export const FUEL_DEFAULTS = {
   compare: { label: 'Compare All', efficiency: 25, price: 75.09, unit: 'km/unit', priceUnit: '₹/unit', co2Factor: 1.85 }
 };
 
+export const VEHICLE_CLASSES = [
+  {
+    id: 'hatchback',
+    label: 'Hatchback',
+    icon: 'fa-car-side',
+    efficiencies: { petrol: 18, diesel: 23, cng: 28 },
+    tankRangeKm: { petrol: 630, diesel: 800, cng: 230 }
+  },
+  {
+    id: 'sedan',
+    label: 'Sedan',
+    icon: 'fa-car',
+    efficiencies: { petrol: 15, diesel: 20, cng: 25 },
+    tankRangeKm: { petrol: 675, diesel: 900, cng: 240 }
+  },
+  {
+    id: 'suv',
+    label: 'SUV / MPV',
+    icon: 'fa-truck-pickup',
+    efficiencies: { petrol: 12, diesel: 16, cng: 20 },
+    tankRangeKm: { petrol: 600, diesel: 850, cng: 210 }
+  },
+  {
+    id: 'two_wheeler',
+    label: '2-Wheeler',
+    icon: 'fa-motorcycle',
+    efficiencies: { petrol: 48, diesel: 48, cng: 55 },
+    tankRangeKm: { petrol: 450, diesel: 450, cng: 180 }
+  },
+  {
+    id: 'lcv',
+    label: 'Commercial LCV',
+    icon: 'fa-truck',
+    efficiencies: { petrol: 10, diesel: 14, cng: 18 },
+    tankRangeKm: { petrol: 550, diesel: 850, cng: 260 }
+  }
+];
+
+export const AC_LOAD_MODIFIERS = [
+  { id: 'standard', label: 'Standard', factor: 1.0 },
+  { id: 'ac_on', label: 'AC On (-10%)', factor: 0.90 },
+  { id: 'heavy_load', label: 'Heavy Load (-15%)', factor: 0.85 }
+];
+
 export const HERO_ROUTE_COORDS = [
   [28.6139, 77.2090],
   [28.19, 76.60],

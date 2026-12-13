@@ -193,11 +193,31 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
                           <i className="fas fa-map-marker-alt me-1" /> {trip.title}
                         </h6>
                         <small className="text-muted d-block">
-                          {(trip.stops?.length || 0) + 2} places &bull; {Number(trip.distanceKm).toFixed(1)} km &bull; ₹
-                          {Number(trip.totalCost).toFixed(2)} &bull;{' '}
+                          {(trip.stops?.length || 0) + 2} places &bull; {Number(trip.distanceKm).toFixed(1)} km &bull;{' '}
+                          {trip.includeTolls && trip.estimatedTollCost > 0 ? (
+                            <>
+                              ₹{Number(trip.trueTripCost || trip.totalCost).toFixed(2)}{' '}
+                              <span className="text-muted">
+                                (Fuel ₹{Number(trip.totalCost).toFixed(0)} + Toll ₹{Number(trip.estimatedTollCost).toFixed(0)})
+                              </span>
+                            </>
+                          ) : (
+                            <>₹{Number(trip.totalCost).toFixed(2)}</>
+                          )}{' '}
+                          &bull;{' '}
                           <span className="badge bg-secondary-subtle text-dark border text-uppercase">
                             {trip.fuelType || 'CNG'}
                           </span>
+                          {trip.routeSummary?.routeLabel && (
+                            <span className="badge bg-info-subtle text-dark border ms-1">
+                              {trip.routeSummary.routeLabel} ({trip.routeSummary.highwayPercent || 0}% Hwy &bull; Q{trip.routeSummary.roadQualityScore || 0})
+                            </span>
+                          )}
+                          {!trip.includeTolls && trip.estimatedTollCost > 0 && (
+                            <span className="badge bg-warning-subtle text-dark border ms-1">
+                              Est. Toll ₹{trip.estimatedTollCost}
+                            </span>
+                          )}
                           {trip.attachment && (
                             <span className="badge bg-success-subtle text-success border ms-1">
                               <i className="fas fa-paperclip me-1" /> Receipt

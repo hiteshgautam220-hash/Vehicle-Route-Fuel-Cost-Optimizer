@@ -57,21 +57,20 @@ function downsampleLatLngPath(coords, maxPoints = 500) {
     return sampled;
 }
 
-const HIGHWAY_NAME_REGEX = /\b(expressway|expy|highway|nh[-\s]?\d+|ne[-\s]?\d+|ah[-\s]?\d+|ring road|bypass|trunk|samruddhi|gt road|eperipheral|wpe|epe)\b/i;
-const HIGHWAY_REF_REGEX = /^(NE|NH|AH|EPE|WPE)\b/i;
+const HIGHWAY_NAME_REGEX = /\b(expressway|expy|highway|nh[-\s]?\d+|ne[-\s]?\d+|ah[-\s]?\d+|ring road|grand trunk|trunk|samruddhi|gt road|eperipheral|wpe|epe)\b/i;
+const STATE_LOCAL_NAME_REGEX = /\b(old\s+.*bypass|village|link road|bazar|bazaar|marg|street|gali|lane|local|sh[-\s]?\d+)\b/i;
+const HIGHWAY_REF_REGEX = /^(NE|NH|AH|EPE|WPE)(?:\b|\d|-)/i;
+const STATE_REF_REGEX = /^(SH|MDR|ODR|VR)(?:\b|\d|-)/i;
 
 /**
- * Analyzes an OSRM route candidate (distance, duration, GeoJSON geometry, step road classes,
- * speed profile, turn density, and real-world fuel efficiency multiplier).
+ * Analyzes an OSRM route candidate (distance, road-calibrated duration, GeoJSON geometry,
+ * National Highway/Expressway vs State/Local road share, speed profile, turn density,
+ * and real-world fuel efficiency multiplier).
  */
 function analyzeOsrmRouteCandidate(route, waypoints = [], source = 'osrm_live_highway_engine') {
     const rawDistMeters = Number(route?.distance) || 0;
     const rawDurSeconds = Number(route?.duration) || 0;
     const distanceKm = Math.round((rawDistMeters / 1000) * 10) / 10;
-    const durationMinutes = Math.max(1, Math.round(rawDurSeconds / 60));
-    const averageSpeedKmh = durationMinutes > 0
-        ? Math.round((distanceKm / (durationMinutes / 60)) * 10) / 10
-        : 55;
 
     let geometry = [];
     if (route?.geometry?.type === 'LineString' && Array.isArray(route.geometry.coordinates)) {
@@ -87,6 +86,7 @@ function analyzeOsrmRouteCandidate(route, waypoints = [], source = 'osrm_live_hi
 
     let stepTotalDist = 0;
     let highwayDist = 0;
+    let calibratedDurationSec = 0;
     let turnCount = 0;
     const corridorDistMap = new Map();
 
@@ -106,19 +106,40 @@ function analyzeOsrmRouteCandidate(route, waypoints = [], source = 'osrm_live_hi
 
                 const ref = typeof step.ref === 'string' ? step.ref.trim() : '';
                 const name = typeof step.name === 'string' ? step.name.trim() : '';
-                const isNamedHighway = HIGHWAY_REF_REGEX.test(ref) || HIGHWAY_NAME_REGEX.test(name);
-                const isHighSpeedTrunk = sSpeedKmh >= 58 && sDist >= 500;
 
-                if (isNamedHighway || isHighSpeedTrunk) {
+                const isExplicitStateOrLocal =
+                    STATE_REF_REGEX.test(ref) || STATE_LOCAL_NAME_REGEX.test(ref) || STATE_LOCAL_NAME_REGEX.test(name);
+                const isExplicitNationalHwy =
+                    HIGHWAY_REF_REGEX.test(ref) || (!isExplicitStateOrLocal && HIGHWAY_NAME_REGEX.test(name));
+                // OSRM assigns ~74-85+ km/h mainly to divided 4/6-lane NH/Expressways vs ~64 km/h on 2-lane state/rural roads
+                const isHighSpeedExpressway = !isExplicitStateOrLocal && sSpeedKmh >= 74 && sDist >= 1000;
+
+                if (isExplicitNationalHwy || isHighSpeedExpressway) {
                     highwayDist += sDist;
+                    calibratedDurationSec += sDur;
                     const label = ref || name;
                     if (label) {
                         corridorDistMap.set(label, (corridorDistMap.get(label) || 0) + sDist);
                     }
+                } else if (STATE_REF_REGEX.test(ref)) {
+                    // Two-lane Indian State Highways travel slower in real life than OSRM's flat ~65 km/h tag
+                    const paceFactor = sSpeedKmh >= 55 ? 1.38 : 1.15;
+                    calibratedDurationSec += sDur * paceFactor;
+                    corridorDistMap.set(ref, (corridorDistMap.get(ref) || 0) + sDist);
+                } else {
+                    // Unnamed / rural / urban local links experience intersections, traffic, and uneven surfaces
+                    const paceFactor = sSpeedKmh >= 55 ? 1.52 : 1.15;
+                    calibratedDurationSec += sDur * paceFactor;
                 }
             }
         }
     }
+
+    const effectiveDurSeconds = calibratedDurationSec > 0 ? Math.max(rawDurSeconds, calibratedDurationSec) : rawDurSeconds;
+    const durationMinutes = Math.max(1, Math.round(effectiveDurSeconds / 60));
+    const averageSpeedKmh = durationMinutes > 0
+        ? Math.round((distanceKm / (durationMinutes / 60)) * 10) / 10
+        : 55;
 
     let highwayPercent;
     if (stepTotalDist > 0) {
@@ -133,7 +154,7 @@ function analyzeOsrmRouteCandidate(route, waypoints = [], source = 'osrm_live_hi
         ? Math.round((turnCount / (distanceKm / 10)) * 10) / 10
         : 0;
 
-    // Composite road quality score (0-100): highway share + cruise speed + smoothness
+    // Composite road quality score (0-100): National Highway share + real cruise speed + smoothness
     const highwayPts = (highwayPercent / 100) * 50;
     const speedPts = clamp((averageSpeedKmh - 22) / (75 - 22), 0, 1) * 35;
     const smoothnessPts = (1 - clamp(turnsPer10Km / 18, 0, 1)) * 15;
@@ -146,9 +167,9 @@ function analyzeOsrmRouteCandidate(route, waypoints = [], source = 'osrm_live_hi
     if (roadQualityScore >= 72 || highwayPercent >= 65) {
         roadClassLabel = 'Expressway / NH Corridor';
         efficiencyMultiplier = 1.06;
-    } else if (roadQualityScore >= 48 || highwayPercent >= 35) {
-        roadClassLabel = 'Mixed Highway & State Road';
-        efficiencyMultiplier = 0.97;
+    } else if (roadQualityScore >= 46 || highwayPercent >= 25) {
+        roadClassLabel = 'State Highway / Mixed Roads';
+        efficiencyMultiplier = 0.90;
     } else {
         roadClassLabel = 'Local / Slow Roads';
         efficiencyMultiplier = 0.78;
@@ -385,13 +406,38 @@ function stitchLegRoutes(legRoutes) {
     };
 }
 
+async function fetchCorridorAlternative(p1, p2, primaryDistMeters) {
+    const dLat = p2.lat - p1.lat;
+    const dLng = p2.lng - p1.lng;
+    const midOffsets = [
+        { lat: (p1.lat + p2.lat) / 2 + dLng * 0.14, lng: (p1.lng + p2.lng) / 2 - dLat * 0.14 },
+        { lat: (p1.lat + p2.lat) / 2 - dLng * 0.14, lng: (p1.lng + p2.lng) / 2 + dLat * 0.14 }
+    ];
+
+    const settled = await Promise.allSettled(
+        midOffsets.map((mid) => {
+            const c = `${p1.lng},${p1.lat};${mid.lng.toFixed(4)},${mid.lat.toFixed(4)};${p2.lng},${p2.lat}`;
+            const altUrl = `https://router.project-osrm.org/route/v1/driving/${c}?overview=full&steps=true&geometries=geojson`;
+            return fetchJsonHttps(altUrl, 7000);
+        })
+    );
+
+    const valid = settled
+        .filter((s) => s.status === 'fulfilled' && s.value?.code === 'Ok' && Array.isArray(s.value.routes) && s.value.routes[0])
+        .map((s) => s.value.routes[0])
+        .filter((r) => r.distance >= primaryDistMeters * 1.02 && r.distance <= primaryDistMeters * 1.45)
+        .sort((a, b) => a.duration - b.duration || a.distance - b.distance);
+
+    return valid[0] || null;
+}
+
 /**
  * Fetch real road routes (with alternatives, steps, and GeoJSON polyline) from OSRM HTTPS Route API with caching.
  * For 3-5 waypoint ("via stop") routes, queries leg-by-leg alternatives and stitches primary + alternative corridors.
  */
 async function fetchOsrmRoute(waypoints) {
     const coordStr = waypoints.map(w => `${w.lng},${w.lat}`).join(';');
-    const cacheKey = `route:v3:${coordStr}`;
+    const cacheKey = `route:v4:${coordStr}`;
     const cached = getCachedRoute(cacheKey);
     if (cached) return cached;
 
@@ -432,9 +478,15 @@ async function fetchOsrmRoute(waypoints) {
     const json = await fetchJsonHttps(url, 12000);
 
     if (json.code === 'Ok' && Array.isArray(json.routes) && json.routes.length > 0) {
-        const analyzedRoutes = json.routes
-            .slice(0, 3)
-            .map(r => analyzeOsrmRouteCandidate(r, waypoints, 'osrm_live_highway_engine'));
+        const rawList = json.routes.slice(0, 3);
+        if (waypoints.length === 2 && rawList.length === 1 && rawList[0].distance >= 50000) {
+            const corridorAlt = await fetchCorridorAlternative(waypoints[0], waypoints[1], rawList[0].distance);
+            if (corridorAlt) {
+                rawList.push(corridorAlt);
+            }
+        }
+
+        const analyzedRoutes = rawList.map(r => analyzeOsrmRouteCandidate(r, waypoints, 'osrm_live_highway_engine'));
 
         const result = {
             distanceKm: analyzedRoutes[0].distanceKm,
@@ -595,6 +647,28 @@ function computeFuelEconomics({
 }
 
 /**
+ * Estimates Indian FASTag highway toll cost based on expressway / NH share and distance.
+ */
+function estimateHighwayToll({ distanceKm = 0, highwayPercent = 0, roadQualityScore = 0 }) {
+    const cleanDist = Math.max(0, Number(distanceKm) || 0);
+    const cleanHwyPct = clamp(Number(highwayPercent) || 0, 0, 100);
+    const highwayDistanceKm = Math.round(cleanDist * (cleanHwyPct / 100) * 10) / 10;
+
+    let tollRatePerKm = 0;
+    if (cleanHwyPct >= 25 && highwayDistanceKm >= 15) {
+        tollRatePerKm = (roadQualityScore >= 72 || cleanHwyPct >= 65) ? 1.55 : 1.10;
+    }
+
+    const estimatedTollCost = Math.round(highwayDistanceKm * tollRatePerKm);
+    return {
+        estimatedTollCost,
+        highwayDistanceKm,
+        tollRatePerKm,
+        hasTolls: estimatedTollCost > 0
+    };
+}
+
+/**
  * Scores, ranks, and annotates route alternatives with road-adjusted fuel economics
  * and a clear recommendation reason (e.g., why a longer expressway outperforms a shorter poor road).
  */
@@ -626,18 +700,33 @@ function scoreAndRankRoutes(candidates, econParams, priorityMode = 'balanced') {
             ? Math.round((effectiveTotalCost / cand.distanceKm) * 100) / 100
             : 0;
 
+        const tollSummary = estimateHighwayToll({
+            distanceKm: cand.distanceKm,
+            highwayPercent: roadSummary.highwayPercent,
+            roadQualityScore: roadSummary.roadQualityScore
+        });
+        const estimatedTollCost = tollSummary.estimatedTollCost;
+        const trueTripCost = Math.round((baseEconomics.totalCost + estimatedTollCost) * 100) / 100;
+        const effectiveTrueTripCost = Math.round((effectiveTotalCost + estimatedTollCost) * 100) / 100;
+
         return {
             rawIndex: idx,
             distanceKm: cand.distanceKm,
             durationMinutes: cand.durationMinutes,
             source: cand.source,
             geometry: cand.geometry || [],
-            roadSummary,
+            roadSummary: {
+                ...roadSummary,
+                tollSummary
+            },
             economics: {
                 ...baseEconomics,
                 effectiveFuelQuantity,
                 effectiveTotalCost,
-                effectiveCostPerKm
+                effectiveCostPerKm,
+                estimatedTollCost,
+                trueTripCost,
+                effectiveTrueTripCost
             }
         };
     });
@@ -884,6 +973,7 @@ module.exports = {
     calculateFallbackDistance,
     optimizeIntermediateStopsHaversine,
     computeFuelEconomics,
+    estimateHighwayToll,
     analyzeOsrmRouteCandidate,
     scoreAndRankRoutes,
     calculateRouteAndFuel,

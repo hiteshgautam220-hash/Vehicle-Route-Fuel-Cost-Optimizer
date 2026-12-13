@@ -57,12 +57,12 @@ Vehicle-Route-Fuel-Cost-Optimizer/
 
 - **Multi-Stop Indian Highway Journey Planner**:
   - Autocomplete search across 4,200+ Indian cities streamed from `CE2/data/cities.csv`.
-  - Leaflet.js interactive map with origin, destination, and intermediate stops.
-  - OSRM live road routing with 2-opt intermediate stop-reordering optimization and calibrated Haversine fallback.
-- **Multi-Fuel Economics Engine (Petrol vs. Diesel vs. CNG)**:
-  - Side-by-side fuel quantity (`L` / `kg`), total monetary cost (`₹`), running cost per km, and CO₂ emissions (`kg CO₂`).
-  - Interactive Fuel Cost Simulator and Daily Commute / Annual Savings Calculator.
-  - Metro City Fuel Rates matrix with 1-click rate application to the planner.
+  - Leaflet.js interactive map rendering real OpenStreetMap road polylines across selectable alternative routes.
+  - Multi-route road-quality & highway scoring (Expressway / NH share, speed calibration, priority sorting by Best Overall / Fastest / Lowest Real Fuel / Shortest), 2-opt intermediate stop-reordering, and calibrated fallback.
+- **Multi-Fuel Economics, Tolls & Trip Reports**:
+  - Vehicle class presets (*Hatchback*, *Sedan*, *SUV / MPV*, *2-Wheeler*, *Commercial LCV*), AC/Load efficiency modifiers, and single-tank refuel range alerts.
+  - Side-by-side Petrol, Diesel, and CNG cost (`₹`), quantity (`L` / `kg`), CO₂ emissions, and optional Indian FASTag highway toll estimation.
+  - Interactive Fuel Cost Simulator, Daily Commute Savings Calculator, Metro City Fuel Rates matrix, and printable/CSV/copyable **Trip Cost Reports**.
 - **User Accounts, Saved Trips & Private Receipts**:
   - Register and sign in using bcrypt-hashed passwords and signed JWT Bearer tokens.
   - Save, edit, search, reload, and delete trips in MongoDB with server-side cost verification and strict owner authorization (`403 Forbidden` on cross-user access).

@@ -8,6 +8,9 @@ export default function AuthModal({ onAuthSuccess }) {
 
   const [mode, setMode] = useState(authModal.mode || 'signin');
   const [submitting, setSubmitting] = useState(false);
+  const [showSignInPw, setShowSignInPw] = useState(false);
+  const [showSignUpPw, setShowSignUpPw] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   const [signInForm, setSignInForm] = useState({ email: '', password: '' });
   const [signUpForm, setSignUpForm] = useState({
@@ -20,23 +23,35 @@ export default function AuthModal({ onAuthSuccess }) {
 
   useEffect(() => {
     setMode(authModal.mode || 'signin');
+    setAuthError('');
   }, [authModal.mode, authModal.open]);
 
   if (!authModal.open) return null;
 
   const handleSignIn = async (e) => {
     e.preventDefault();
+    setAuthError('');
+    const cleanEmail = signInForm.email.trim().toLowerCase();
+    if (!cleanEmail || !signInForm.password) {
+      const msg = 'Please enter both your email address and password.';
+      setAuthError(msg);
+      showToast(msg, 'warning');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await login({
-        email: signInForm.email.trim(),
+        email: cleanEmail,
         password: signInForm.password
       });
       showToast(res.message || 'Welcome back to RouteWise!', 'success');
       setSignInForm({ email: '', password: '' });
+      setShowSignInPw(false);
       if (onAuthSuccess) onAuthSuccess();
     } catch (err) {
-      showToast(err.message || 'Login failed. Please verify credentials.', 'error');
+      const msg = err.message || 'Login failed. Please verify your email and password.';
+      setAuthError(msg);
+      showToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -44,8 +59,11 @@ export default function AuthModal({ onAuthSuccess }) {
 
   const handleSignUp = async (e) => {
     e.preventDefault();
+    setAuthError('');
     if (signUpForm.password.length < 10 || signUpForm.password.length > 128) {
-      showToast('Password must be between 10 and 128 characters long.', 'warning');
+      const msg = 'Password must be between 10 and 128 characters long.';
+      setAuthError(msg);
+      showToast(msg, 'warning');
       return;
     }
     setSubmitting(true);
@@ -59,9 +77,12 @@ export default function AuthModal({ onAuthSuccess }) {
       });
       showToast(res.message || 'Account created successfully!', 'success');
       setSignUpForm({ name: '', email: '', fuelPreference: 'cng', vehicleMileage: '24', password: '' });
+      setShowSignUpPw(false);
       if (onAuthSuccess) onAuthSuccess();
     } catch (err) {
-      showToast(err.message || 'Registration failed.', 'error');
+      const msg = err.message || 'Registration failed.';
+      setAuthError(msg);
+      showToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -134,6 +155,7 @@ export default function AuthModal({ onAuthSuccess }) {
                 type="button"
                 className={`auth-pill-btn ${mode === 'signin' ? 'active' : ''}`}
                 onClick={() => {
+                  setAuthError('');
                   setMode('signin');
                   openAuthModal('signin');
                 }}
@@ -144,6 +166,7 @@ export default function AuthModal({ onAuthSuccess }) {
                 type="button"
                 className={`auth-pill-btn ${mode === 'signup' ? 'active' : ''}`}
                 onClick={() => {
+                  setAuthError('');
                   setMode('signup');
                   openAuthModal('signup');
                 }}
@@ -151,6 +174,13 @@ export default function AuthModal({ onAuthSuccess }) {
                 <i className="fas fa-user-plus me-1" /> Create Account
               </button>
             </div>
+
+            {authError && (
+              <div className="alert alert-danger d-flex align-items-center gap-2 py-2 px-3 mb-3 small" role="alert">
+                <i className="fas fa-exclamation-circle flex-shrink-0" />
+                <span>{authError}</span>
+              </div>
+            )}
 
             {mode === 'signin' ? (
               <form onSubmit={handleSignIn}>
@@ -170,7 +200,10 @@ export default function AuthModal({ onAuthSuccess }) {
                       className="form-control border-start-0"
                       placeholder="you@example.com"
                       value={signInForm.email}
-                      onChange={(e) => setSignInForm({ ...signInForm, email: e.target.value })}
+                      onChange={(e) => {
+                        setAuthError('');
+                        setSignInForm({ ...signInForm, email: e.target.value });
+                      }}
                       required
                       autoComplete="email"
                     />
@@ -184,14 +217,26 @@ export default function AuthModal({ onAuthSuccess }) {
                       <i className="fas fa-lock text-muted" />
                     </span>
                     <input
-                      type="password"
-                      className="form-control border-start-0"
+                      type={showSignInPw ? 'text' : 'password'}
+                      className="form-control border-start-0 border-end-0"
                       placeholder="••••••••••••"
                       value={signInForm.password}
-                      onChange={(e) => setSignInForm({ ...signInForm, password: e.target.value })}
+                      onChange={(e) => {
+                        setAuthError('');
+                        setSignInForm({ ...signInForm, password: e.target.value });
+                      }}
                       required
                       autoComplete="current-password"
                     />
+                    <button
+                      type="button"
+                      className="btn auth-eye-btn"
+                      onClick={() => setShowSignInPw((prev) => !prev)}
+                      title={showSignInPw ? 'Hide password' : 'Show password'}
+                      aria-label={showSignInPw ? 'Hide password' : 'Show password'}
+                    >
+                      <i className={`fas ${showSignInPw ? 'fa-eye-slash' : 'fa-eye'}`} />
+                    </button>
                   </div>
                 </div>
 
@@ -201,6 +246,7 @@ export default function AuthModal({ onAuthSuccess }) {
                     type="button"
                     className="btn btn-link btn-sm p-0 text-decoration-none text-primary"
                     onClick={() => {
+                      setAuthError('');
                       setMode('signup');
                       openAuthModal('signup');
                     }}
@@ -307,16 +353,28 @@ export default function AuthModal({ onAuthSuccess }) {
                       <i className="fas fa-lock text-muted" />
                     </span>
                     <input
-                      type="password"
-                      className="form-control border-start-0"
+                      type={showSignUpPw ? 'text' : 'password'}
+                      className="form-control border-start-0 border-end-0"
                       placeholder="Minimum 10 characters"
                       value={signUpForm.password}
-                      onChange={(e) => setSignUpForm({ ...signUpForm, password: e.target.value })}
+                      onChange={(e) => {
+                        setAuthError('');
+                        setSignUpForm({ ...signUpForm, password: e.target.value });
+                      }}
                       required
                       minLength={10}
                       maxLength={128}
                       autoComplete="new-password"
                     />
+                    <button
+                      type="button"
+                      className="btn auth-eye-btn"
+                      onClick={() => setShowSignUpPw((prev) => !prev)}
+                      title={showSignUpPw ? 'Hide password' : 'Show password'}
+                      aria-label={showSignUpPw ? 'Hide password' : 'Show password'}
+                    >
+                      <i className={`fas ${showSignUpPw ? 'fa-eye-slash' : 'fa-eye'}`} />
+                    </button>
                   </div>
                   <div className="form-text">
                     Use 10–128 characters and avoid common passwords.
