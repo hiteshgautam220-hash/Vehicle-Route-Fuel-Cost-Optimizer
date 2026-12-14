@@ -18,11 +18,14 @@ import { useToast } from '../context/ToastContext';
 function CityAutocompleteInput({ id, value, onChangeText, onSelectCity, placeholder, className = 'form-control' }) {
   const [suggestions, setSuggestions] = useState([]);
   const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const listboxId = `${id}-listbox`;
 
   useEffect(() => {
     const q = value.trim();
     if (q.length < 2) {
       setSuggestions([]);
+      setActiveIndex(-1);
       return;
     }
 
@@ -32,6 +35,7 @@ function CityAutocompleteInput({ id, value, onChangeText, onSelectCity, placehol
         const res = await api.cities.search(q, 8);
         if (!cancelled && Array.isArray(res.cities)) {
           setSuggestions(res.cities);
+          setActiveIndex(-1);
           return;
         }
       } catch {
@@ -40,6 +44,7 @@ function CityAutocompleteInput({ id, value, onChangeText, onSelectCity, placehol
       if (!cancelled) {
         const lower = q.toLowerCase();
         setSuggestions(FALLBACK_CITIES.filter((c) => c.name.toLowerCase().includes(lower)).slice(0, 8));
+        setActiveIndex(-1);
       }
     }, 180);
 
@@ -49,6 +54,27 @@ function CityAutocompleteInput({ id, value, onChangeText, onSelectCity, placehol
     };
   }, [value]);
 
+  const handleKeyDown = (e) => {
+    if (!suggestions.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOpen(true);
+      setActiveIndex((prev) => (prev + 1) % suggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setOpen(true);
+      setActiveIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+    } else if (e.key === 'Enter' && open && activeIndex >= 0 && suggestions[activeIndex]) {
+      e.preventDefault();
+      onSelectCity(suggestions[activeIndex]);
+      setOpen(false);
+      setActiveIndex(-1);
+    } else if (e.key === 'Escape' && open) {
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  };
+
   return (
     <div className="position-relative">
       <input
@@ -57,28 +83,41 @@ function CityAutocompleteInput({ id, value, onChangeText, onSelectCity, placehol
         className={className}
         placeholder={placeholder}
         value={value}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open && suggestions.length > 0}
+        aria-controls={listboxId}
         onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 180)}
+        onBlur={() => setTimeout(() => { setOpen(false); setActiveIndex(-1); }, 180)}
+        onKeyDown={handleKeyDown}
         onChange={(e) => {
           onChangeText(e.target.value);
           setOpen(true);
         }}
       />
       {open && suggestions.length > 0 && (
-        <div className="list-group city-autocomplete-dropdown">
+        <div id={listboxId} role="listbox" className="list-group city-autocomplete-dropdown">
           {suggestions.map((city, idx) => (
             <button
               key={`${city.name}-${city.lat}-${idx}`}
               type="button"
-              className="list-group-item list-group-item-action py-2 px-3 d-flex justify-content-between align-items-center"
+              role="option"
+              aria-selected={idx === activeIndex}
+              className={`list-group-item list-group-item-action py-2 px-3 d-flex justify-content-between align-items-center ${
+                idx === activeIndex ? 'active' : ''
+              }`}
+              onMouseEnter={() => setActiveIndex(idx)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 onSelectCity(city);
                 setOpen(false);
+                setActiveIndex(-1);
               }}
             >
               <span className="small fw-semibold">{city.name}</span>
-              <span className="text-muted" style={{ fontSize: '0.75rem' }}>{city.state || ''}</span>
+              <span className={idx === activeIndex ? 'opacity-75' : 'text-muted'} style={{ fontSize: '0.75rem' }}>
+                {city.state || ''}
+              </span>
             </button>
           ))}
         </div>
@@ -437,6 +476,17 @@ export default function RoutePlanner({
     setNewStopText('');
   };
 
+  const handleMoveStop = (idx, delta) => {
+    const target = idx + delta;
+    if (target < 0 || target >= stops.length) return;
+    setStops((prev) => {
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  };
+
   const runCalculation = async (overrideWaypoints = null, overridePriority = null, overrideSelectedIdx = null) => {
     const eff = Number(fuelEfficiency);
     const price = Number(fuelPrice);
@@ -763,19 +813,46 @@ export default function RoutePlanner({
                       {stops.map((stop, idx) => (
                         <li
                           key={`${stop.name}-${idx}`}
-                          className="d-flex justify-content-between align-items-center p-2 mb-1 bg-white rounded border small"
+                          className="d-flex justify-content-between align-items-center p-2 mb-1 bg-white rounded border small gap-2"
                         >
-                          <div>
+                          <div className="text-truncate">
                             <span className="badge bg-secondary me-1">Via {idx + 1}</span>
                             <strong>{stop.name}</strong>
                           </div>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-danger py-0 px-2"
-                            onClick={() => setStops((prev) => prev.filter((_, i) => i !== idx))}
-                          >
-                            <i className="fas fa-times" />
-                          </button>
+                          <div className="d-flex align-items-center gap-1 flex-shrink-0">
+                            {stops.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-secondary py-0 px-2"
+                                  title="Move stop up"
+                                  aria-label={`Move ${stop.name} up`}
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveStop(idx, -1)}
+                                >
+                                  <i className="fas fa-arrow-up" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-secondary py-0 px-2"
+                                  title="Move stop down"
+                                  aria-label={`Move ${stop.name} down`}
+                                  disabled={idx === stops.length - 1}
+                                  onClick={() => handleMoveStop(idx, 1)}
+                                >
+                                  <i className="fas fa-arrow-down" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger py-0 px-2"
+                              aria-label={`Remove ${stop.name}`}
+                              onClick={() => setStops((prev) => prev.filter((_, i) => i !== idx))}
+                            >
+                              <i className="fas fa-times" />
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
