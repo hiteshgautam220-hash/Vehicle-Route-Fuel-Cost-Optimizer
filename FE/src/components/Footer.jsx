@@ -1,4 +1,9 @@
 export default function Footer({ onNavigate, totalCitiesCount, healthStatus }) {
+  const formattedCities = (Number(totalCitiesCount) || 4000).toLocaleString('en-IN');
+  const dbStatusLabel = healthStatus?.status
+    ? healthStatus.status
+    : (healthStatus?.connected ? 'MongoDB Online' : 'React SPA Active');
+
   return (
     <footer className="custom-footer">
       <div className="container">
@@ -7,6 +12,7 @@ export default function Footer({ onNavigate, totalCitiesCount, healthStatus }) {
             <a
               className="navbar-brand mb-3 d-inline-flex"
               href="#optimizer"
+              aria-label="RouteWise Home"
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate('optimizer');
@@ -21,7 +27,7 @@ export default function Footer({ onNavigate, totalCitiesCount, healthStatus }) {
             </a>
             <p className="footer-note mb-3" style={{ maxWidth: 340 }}>
               High-precision vehicle route optimization and multi-fuel price intelligence comparing Petrol, Diesel, and CNG across{' '}
-              {totalCitiesCount.toLocaleString('en-IN')} Indian cities.
+              {formattedCities} Indian cities.
             </p>
             <div className="d-flex align-items-center gap-2 mt-2">
               <span className="badge bg-primary bg-opacity-25 text-white px-2 py-1 border border-primary border-opacity-50 small">
@@ -37,27 +43,29 @@ export default function Footer({ onNavigate, totalCitiesCount, healthStatus }) {
             <h6 className="footer-heading">
               <i className="fas fa-compass me-1 text-primary" /> Features
             </h6>
-            <ul className="list-unstyled footer-nav-list">
-              {[
-                ['optimizer', 'Route Planner'],
-                ['comparison', 'Fuel Comparison'],
-                ['rates', 'City Fuel Rates'],
-                ['about', 'About Me']
-              ].map(([id, label]) => (
-                <li key={id}>
-                  <a
-                    href={`#${id}`}
-                    className="footer-link"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onNavigate(id);
-                    }}
-                  >
-                    <i className="fas fa-chevron-right me-1 small opacity-75" /> {label}
-                  </a>
-                </li>
-              ))}
-            </ul>
+            <nav aria-label="Footer navigation">
+              <ul className="list-unstyled footer-nav-list">
+                {[
+                  ['optimizer', 'Route Planner'],
+                  ['comparison', 'Fuel Comparison'],
+                  ['rates', 'City Fuel Rates'],
+                  ['about', 'About Me']
+                ].map(([id, label]) => (
+                  <li key={id}>
+                    <a
+                      href={`#${id}`}
+                      className="footer-link"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigate(id);
+                      }}
+                    >
+                      <i className="fas fa-chevron-right me-1 small opacity-75" /> {label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           </div>
 
           <div className="col-lg-3 col-md-3 col-6">
@@ -95,11 +103,11 @@ export default function Footer({ onNavigate, totalCitiesCount, healthStatus }) {
               <div className="footer-status-meta">
                 <div>
                   <i className="fas fa-map-marker-alt text-primary me-1" />{' '}
-                  {totalCitiesCount.toLocaleString('en-IN')} Indian Waypoints
+                  {formattedCities} Indian Waypoints
                 </div>
                 <div>
-                  <i className="fas fa-check-circle text-success me-1" />{' '}
-                  {healthStatus?.connected ? 'MongoDB Atlas Online' : 'React SPA Active'}
+                  <i className={`fas ${healthStatus?.connected ? 'fa-check-circle text-success' : 'fa-database text-info'} me-1`} />{' '}
+                  {dbStatusLabel}
                 </div>
               </div>
             </div>

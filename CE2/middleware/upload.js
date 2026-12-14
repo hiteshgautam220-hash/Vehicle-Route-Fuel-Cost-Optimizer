@@ -28,7 +28,9 @@ const TRIP_MIME_TYPES = [...IMAGE_MIME_TYPES, 'application/pdf'];
  */
 function deleteUploadedFile(filePath) {
     if (!filePath) return;
-    fs.unlink(filePath, () => {});
+    try {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    } catch (_) {}
 }
 
 /**
