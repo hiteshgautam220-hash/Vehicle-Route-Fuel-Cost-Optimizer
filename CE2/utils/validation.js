@@ -155,8 +155,31 @@ const updateTripSchema = z.object({
     title: z.string().trim().min(1).max(120).optional(),
     notes: z.string().trim().max(500).optional(),
     fuelEfficiency: positiveFiniteNumber('Fuel efficiency', 500).optional(),
-    fuelPrice: positiveFiniteNumber('Fuel price', 10000).optional()
+    fuelPrice: positiveFiniteNumber('Fuel price', 10000).optional(),
+    includeTolls: z.boolean().optional()
 });
+
+const ALLOWED_TRIP_FUEL_FILTERS = ['petrol', 'diesel', 'cng', 'compare'];
+
+/**
+ * Validates optional `fuelType` query filter on GET /api/trips.
+ */
+function parseTripFuelFilter(raw) {
+    if (raw === undefined || raw === null || raw === '') {
+        return { fuelType: null, errorMessage: null };
+    }
+    if (typeof raw !== 'string') {
+        return { fuelType: null, errorMessage: 'Invalid fuelType filter.' };
+    }
+    const normalized = raw.trim().toLowerCase();
+    if (!normalized || normalized === 'all') {
+        return { fuelType: null, errorMessage: null };
+    }
+    if (!ALLOWED_TRIP_FUEL_FILTERS.includes(normalized)) {
+        return { fuelType: null, errorMessage: `Unsupported fuelType filter '${normalized}'.` };
+    }
+    return { fuelType: normalized, errorMessage: null };
+}
 
 // ── Feedback & Fuel Rate Schemas ──────────────────────────────────
 const feedbackSchema = z.object({
@@ -194,6 +217,7 @@ function parseBody(schema, body) {
 module.exports = {
     escapeRegex,
     parsePagination,
+    parseTripFuelFilter,
     parseBody,
     registerSchema,
     loginSchema,

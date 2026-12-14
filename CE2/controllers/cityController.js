@@ -149,21 +149,23 @@ async function searchCities(req, res, next) {
             });
         }
 
-        // Search with prefix match prioritized over substring
+        // Search with exact match, then prefix match, then substring match across all cities
+        const exactMatches = [];
         const prefixMatches = [];
         const substringMatches = [];
 
         for (const city of allCities) {
             const nameLower = city.name.toLowerCase();
-            if (nameLower.startsWith(query)) {
+            if (nameLower === query) {
+                exactMatches.push(city);
+            } else if (nameLower.startsWith(query)) {
                 prefixMatches.push(city);
             } else if (nameLower.includes(query)) {
                 substringMatches.push(city);
             }
-            if (prefixMatches.length + substringMatches.length >= limit * 2) break;
         }
 
-        const results = [...prefixMatches, ...substringMatches].slice(0, limit);
+        const results = [...exactMatches, ...prefixMatches, ...substringMatches].slice(0, limit);
 
         res.status(200).json({
             success: true,

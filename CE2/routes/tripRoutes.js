@@ -8,6 +8,7 @@ const router = express.Router();
 const {
     createTrip,
     getTrips,
+    getTripStats,
     getTripById,
     updateTrip,
     deleteTrip,
@@ -19,6 +20,8 @@ const { uploadTripAttachment: attachmentUploader } = require('../middleware/uplo
 
 // All trip routes require authentication
 router.use(protect);
+
+router.get('/stats', getTripStats);
 
 router.route('/')
     .get(getTrips)

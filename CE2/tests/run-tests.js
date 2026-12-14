@@ -115,6 +115,12 @@ async function runTests() {
         assert(Array.isArray(citiesRes.body.cities) && citiesRes.body.cities.length > 0, 'Cities search returns matching results');
         assert(citiesRes.body.cities.some(c => c.name.toLowerCase().includes('delhi')), 'Search result contains "Delhi"');
 
+        const exactCityRes = await request(app).get('/api/cities?q=agra&limit=5');
+        assert(
+            exactCityRes.status === 200 && exactCityRes.body.cities[0]?.name.toLowerCase() === 'agra',
+            'GET /api/cities?q=agra prioritizes exact city match first'
+        );
+
         const cityStatsRes = await request(app).get('/api/cities/stats');
         assert(cityStatsRes.status === 200, 'GET /api/cities/stats returns 200 OK');
         assert(cityStatsRes.body.totalCities > 0, `Total cities indexed: ${cityStatsRes.body.totalCities}`);
@@ -825,8 +831,73 @@ async function runTests() {
             'Stage 2 server recalculates and saves chosen alternative route (100 km local road, ₹0 toll)'
         );
 
+        // Server-side fuelType filtering, GET /api/trips/stats, and PUT trueTripCost recalculation
+        const petrolStatsTripRes = await request(app)
+            .post('/api/trips')
+            .set('Authorization', `Bearer ${authToken}`)
+            .send({
+                title: 'Delhi Agra Petrol Run',
+                origin: { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+                destination: { name: 'Agra', lat: 27.1767, lng: 78.0081 },
+                fuelType: 'petrol',
+                fuelEfficiency: 15,
+                fuelPrice: 94.72,
+                selectedRouteIndex: 0,
+                includeTolls: false
+            });
+        assert(petrolStatsTripRes.status === 201, 'Creates petrol trip for fuelType filter & stats verification');
+        const petrolTrip = petrolStatsTripRes.body.trip;
+
+        const cngFilterRes = await request(app)
+            .get('/api/trips?fuelType=cng')
+            .set('Authorization', `Bearer ${authToken}`);
+        assert(
+            cngFilterRes.status === 200 &&
+            cngFilterRes.body.total === 2 &&
+            cngFilterRes.body.trips.every(t => t.fuelType === 'cng'),
+            'GET /api/trips?fuelType=cng filters saved trips server-side'
+        );
+
+        const invalidFuelFilterRes = await request(app)
+            .get('/api/trips?fuelType=rocket')
+            .set('Authorization', `Bearer ${authToken}`);
+        assert(invalidFuelFilterRes.status === 400, 'GET /api/trips rejects invalid fuelType filter with 400');
+
+        const unauthStatsRes = await request(app).get('/api/trips/stats');
+        assert(unauthStatsRes.status === 401, 'GET /api/trips/stats without token returns 401');
+
+        const tripStatsRes = await request(app)
+            .get('/api/trips/stats')
+            .set('Authorization', `Bearer ${authToken}`);
+        const statsBody = tripStatsRes.body.stats;
+        assert(
+            tripStatsRes.status === 200 &&
+            statsBody.totalTrips === 3 &&
+            statsBody.totalDistanceKm === 360 &&
+            statsBody.totalTollCost === expTrip.estimatedTollCost &&
+            statsBody.fuelBreakdown.cng === 2 &&
+            statsBody.fuelBreakdown.petrol === 1 &&
+            statsBody.totalCngSavings > 0,
+            `GET /api/trips/stats aggregates ${statsBody.totalTrips} trips (${statsBody.totalDistanceKm} km, toll ₹${statsBody.totalTollCost})`
+        );
+
+        const recalcUpdateRes = await request(app)
+            .put(`/api/trips/${expTrip._id}`)
+            .set('Authorization', `Bearer ${authToken}`)
+            .send({ fuelEfficiency: 20, fuelPrice: 80, includeTolls: true });
+        const updatedExpTrip = recalcUpdateRes.body.trip;
+        const expectedUpdatedFuelCost = 520; // 130 km / 20 * 80
+        const expectedUpdatedTrueCost = expectedUpdatedFuelCost + expTrip.estimatedTollCost;
+        assert(
+            recalcUpdateRes.status === 200 &&
+            updatedExpTrip.totalCost === expectedUpdatedFuelCost &&
+            updatedExpTrip.trueTripCost === expectedUpdatedTrueCost,
+            `PUT /api/trips/:id recalculates totalCost (₹${updatedExpTrip.totalCost}) and trueTripCost (₹${updatedExpTrip.trueTripCost})`
+        );
+
         await request(app).delete(`/api/trips/${expTrip._id}`).set('Authorization', `Bearer ${authToken}`);
         await request(app).delete(`/api/trips/${stage2AltTripRes.body.trip._id}`).set('Authorization', `Bearer ${authToken}`);
+        await request(app).delete(`/api/trips/${petrolTrip._id}`).set('Authorization', `Bearer ${authToken}`);
 
         setOsrmClientForTesting({
             fetchRoute: async (wps) => calculateFallbackDistance(wps),

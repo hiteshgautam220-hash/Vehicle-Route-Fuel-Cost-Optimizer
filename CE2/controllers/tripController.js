@@ -19,6 +19,7 @@ const {
 const {
     escapeRegex,
     parsePagination,
+    parseTripFuelFilter,
     parseBody,
     createTripSchema,
     updateTripSchema
@@ -33,6 +34,93 @@ const memoryTripsFallback = [];
 function hasTripAccess(trip, user) {
     const ownerId = trip.user && trip.user._id ? trip.user._id : trip.user;
     return String(ownerId) === String(user._id) || user.role === 'admin';
+}
+
+function summarizeTrips(tripsList = []) {
+    const fuelBreakdown = { cng: 0, petrol: 0, diesel: 0, compare: 0 };
+    let totalDistanceKm = 0;
+    let totalFuelCost = 0;
+    let totalTollCost = 0;
+    let totalTrueCost = 0;
+    let totalCo2Kg = 0;
+    let totalCngSavings = 0;
+
+    for (const trip of tripsList) {
+        const fuel = String(trip.fuelType || 'cng').toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(fuelBreakdown, fuel)) {
+            fuelBreakdown[fuel] += 1;
+        }
+        const fuelCost = Number(trip.totalCost) || 0;
+        const tollCost = trip.includeTolls ? (Number(trip.estimatedTollCost) || 0) : 0;
+        const trueCost = trip.includeTolls
+            ? (Number(trip.trueTripCost) > 0 ? Number(trip.trueTripCost) : fuelCost + tollCost)
+            : fuelCost;
+
+        totalDistanceKm += Number(trip.distanceKm) || 0;
+        totalFuelCost += fuelCost;
+        totalTollCost += tollCost;
+        totalTrueCost += trueCost;
+        totalCo2Kg += Number(trip.co2EmissionsKg) || 0;
+        totalCngSavings += Number(trip.comparison?.savingsVsPetrol) || 0;
+    }
+
+    const round1 = (n) => Math.round(n * 10) / 10;
+    const round2 = (n) => Math.round(n * 100) / 100;
+
+    return {
+        totalTrips: tripsList.length,
+        totalDistanceKm: round1(totalDistanceKm),
+        totalFuelCost: round2(totalFuelCost),
+        totalTollCost: round2(totalTollCost),
+        totalTrueCost: round2(totalTrueCost),
+        totalCo2Kg: round1(totalCo2Kg),
+        totalCngSavings: round2(totalCngSavings),
+        fuelBreakdown
+    };
+}
+
+function buildTripUpdates(existingTrip, data) {
+    const updates = {};
+    if (data.title !== undefined) updates.title = data.title;
+    if (data.notes !== undefined) updates.notes = data.notes;
+    if (data.fuelEfficiency !== undefined) updates.fuelEfficiency = data.fuelEfficiency;
+    if (data.fuelPrice !== undefined) updates.fuelPrice = data.fuelPrice;
+    if (data.includeTolls !== undefined) updates.includeTolls = data.includeTolls;
+
+    const effChanged = data.fuelEfficiency !== undefined || data.fuelPrice !== undefined;
+    const tollChanged = data.includeTolls !== undefined;
+    if (!effChanged && !tollChanged) {
+        return updates;
+    }
+
+    const nextEfficiency = data.fuelEfficiency !== undefined ? data.fuelEfficiency : existingTrip.fuelEfficiency;
+    const nextPrice = data.fuelPrice !== undefined ? data.fuelPrice : existingTrip.fuelPrice;
+    const nextIncludeTolls = data.includeTolls !== undefined ? data.includeTolls : Boolean(existingTrip.includeTolls);
+    const fuelType = existingTrip.fuelType || 'cng';
+    const estimatedToll = Number(existingTrip.estimatedTollCost) || 0;
+
+    if (effChanged) {
+        const recomputed = computeFuelEconomics({
+            distanceKm: existingTrip.distanceKm,
+            durationMinutes: existingTrip.durationMinutes,
+            selectedFuel: fuelType,
+            userEfficiency: nextEfficiency,
+            userPrice: nextPrice
+        });
+        updates.totalCost = recomputed.totalCost;
+        updates.fuelQuantity = recomputed.fuelQuantity;
+        updates.co2EmissionsKg = recomputed.co2EmissionsKg;
+        updates.trueTripCost = nextIncludeTolls
+            ? Math.round((recomputed.totalCost + estimatedToll) * 100) / 100
+            : recomputed.totalCost;
+    } else {
+        const baseFuelCost = Number(existingTrip.totalCost) || 0;
+        updates.trueTripCost = nextIncludeTolls
+            ? Math.round((baseFuelCost + estimatedToll) * 100) / 100
+            : baseFuelCost;
+    }
+
+    return updates;
 }
 
 async function resolveCityRates(cityName, mode) {
@@ -186,6 +274,29 @@ async function createTrip(req, res, next) {
     }
 }
 
+// @desc    Get aggregated trip portfolio statistics for the authenticated user
+// @route   GET /api/trips/stats
+// @access  Private (Protected)
+async function getTripStats(req, res, next) {
+    try {
+        const mode = requireDbOrFallback(res);
+        if (!mode) return;
+
+        const userTrips = mode === 'fallback'
+            ? memoryTripsFallback.filter(t => String(t.user) === String(req.user._id))
+            : await Trip.find({ user: req.user._id })
+                .select('distanceKm totalCost estimatedTollCost trueTripCost includeTolls co2EmissionsKg fuelType comparison.savingsVsPetrol')
+                .lean();
+
+        res.status(200).json({
+            success: true,
+            stats: summarizeTrips(userTrips)
+        });
+    } catch (err) {
+        next(err);
+    }
+}
+
 // @desc    Get all saved trips for the authenticated user
 // @route   GET /api/trips
 // @access  Private (Protected)
@@ -193,6 +304,14 @@ async function getTrips(req, res, next) {
     try {
         const mode = requireDbOrFallback(res);
         if (!mode) return;
+
+        const { fuelType, errorMessage: fuelFilterError } = parseTripFuelFilter(req.query.fuelType);
+        if (fuelFilterError) {
+            return res.status(400).json({
+                success: false,
+                message: fuelFilterError
+            });
+        }
 
         const { page, limit, skip, rawSearch, search } = parsePagination(req.query, {
             defaultLimit: 20,
@@ -204,6 +323,7 @@ async function getTrips(req, res, next) {
             const needle = rawSearch.toLowerCase();
             const filtered = memoryTripsFallback.filter(t => {
                 if (String(t.user) !== String(req.user._id)) return false;
+                if (fuelType && String(t.fuelType || 'cng').toLowerCase() !== fuelType) return false;
                 if (!needle) return true;
                 return (
                     (t.title || '').toLowerCase().includes(needle) ||
@@ -223,6 +343,9 @@ async function getTrips(req, res, next) {
         }
 
         const query = { user: req.user._id };
+        if (fuelType) {
+            query.fuelType = fuelType;
+        }
         if (search) {
             query.$or = [
                 { title: { $regex: search, $options: 'i' } },
@@ -315,8 +438,6 @@ async function updateTrip(req, res, next) {
             });
         }
 
-        const { title, notes, fuelEfficiency, fuelPrice } = data;
-
         if (mode === 'fallback') {
             const index = memoryTripsFallback.findIndex(t => String(t._id) === req.params.id);
             if (index === -1) return res.status(404).json({ success: false, message: 'Trip not found.' });
@@ -329,23 +450,8 @@ async function updateTrip(req, res, next) {
                 });
             }
 
-            if (title !== undefined) existingTrip.title = title;
-            if (notes !== undefined) existingTrip.notes = notes;
-            if (fuelEfficiency !== undefined) existingTrip.fuelEfficiency = fuelEfficiency;
-            if (fuelPrice !== undefined) existingTrip.fuelPrice = fuelPrice;
-            if (fuelEfficiency !== undefined || fuelPrice !== undefined) {
-                const recomputed = computeFuelEconomics({
-                    distanceKm: existingTrip.distanceKm,
-                    durationMinutes: existingTrip.durationMinutes,
-                    selectedFuel: existingTrip.fuelType || 'cng',
-                    userEfficiency: existingTrip.fuelEfficiency,
-                    userPrice: existingTrip.fuelPrice
-                });
-                existingTrip.totalCost = recomputed.totalCost;
-                existingTrip.fuelQuantity = recomputed.fuelQuantity;
-                existingTrip.co2EmissionsKg = recomputed.co2EmissionsKg;
-            }
-            existingTrip.updatedAt = new Date().toISOString();
+            const updates = buildTripUpdates(existingTrip, data);
+            Object.assign(existingTrip, updates, { updatedAt: new Date().toISOString() });
 
             return res.status(200).json({ success: true, message: 'Trip updated successfully!', trip: existingTrip });
         }
@@ -367,23 +473,7 @@ async function updateTrip(req, res, next) {
             });
         }
 
-        const updates = {};
-        if (title !== undefined) updates.title = title;
-        if (notes !== undefined) updates.notes = notes;
-        if (fuelEfficiency !== undefined) updates.fuelEfficiency = fuelEfficiency;
-        if (fuelPrice !== undefined) updates.fuelPrice = fuelPrice;
-        if (fuelEfficiency !== undefined || fuelPrice !== undefined) {
-            const recomputed = computeFuelEconomics({
-                distanceKm: trip.distanceKm,
-                durationMinutes: trip.durationMinutes,
-                selectedFuel: trip.fuelType || 'cng',
-                userEfficiency: fuelEfficiency !== undefined ? fuelEfficiency : trip.fuelEfficiency,
-                userPrice: fuelPrice !== undefined ? fuelPrice : trip.fuelPrice
-            });
-            updates.totalCost = recomputed.totalCost;
-            updates.fuelQuantity = recomputed.fuelQuantity;
-            updates.co2EmissionsKg = recomputed.co2EmissionsKg;
-        }
+        const updates = buildTripUpdates(trip, data);
 
         trip = await Trip.findByIdAndUpdate(req.params.id, updates, {
             new: true,
@@ -573,6 +663,7 @@ async function getTripAttachment(req, res, next) {
 module.exports = {
     createTrip,
     getTrips,
+    getTripStats,
     getTripById,
     updateTrip,
     deleteTrip,
