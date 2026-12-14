@@ -222,18 +222,27 @@ export default function RoutePlanner({
         if (idx === selectedRouteIdx) return;
         const path = routeOpt.geometry?.length >= 2 ? routeOpt.geometry : wps.map((w) => [w.lat, w.lng]);
         path.forEach((pt) => boundsPoints.push(pt));
+        L.polyline(path, {
+          color: '#0f172a',
+          weight: 7,
+          opacity: 0.22,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(group);
         const altLine = L.polyline(path, {
-          color: '#64748b',
-          weight: 4,
-          opacity: 0.7,
-          dashArray: '8, 8'
+          color: '#94a3b8',
+          weight: 4.5,
+          opacity: 0.82,
+          dashArray: '8, 8',
+          lineCap: 'round',
+          lineJoin: 'round'
         }).addTo(group);
         altLine.bindTooltip(
           `Route ${idx + 1}: ${routeOpt.distanceKm.toFixed(1)} km • ${formatDuration(routeOpt.durationMinutes)} • ${routeOpt.roadSummary?.highwayPercent ?? 0}% Hwy (Click to view)`,
-          { sticky: true }
+          { sticky: true, className: 'route-polyline-tooltip' }
         );
-        altLine.on('mouseover', () => altLine.setStyle({ weight: 6, opacity: 0.95 }));
-        altLine.on('mouseout', () => altLine.setStyle({ weight: 4, opacity: 0.7 }));
+        altLine.on('mouseover', () => altLine.setStyle({ color: '#f59e0b', weight: 6.5, opacity: 0.98 }));
+        altLine.on('mouseout', () => altLine.setStyle({ color: '#94a3b8', weight: 4.5, opacity: 0.82 }));
         altLine.on('click', (e) => {
           L.DomEvent.stopPropagation(e);
           setSelectedRouteIdx(idx);
@@ -243,20 +252,41 @@ export default function RoutePlanner({
       const activeOpt = routesList[selectedRouteIdx] || routesList[0];
       const activePath = activeOpt.geometry?.length >= 2 ? activeOpt.geometry : wps.map((w) => [w.lat, w.lng]);
       activePath.forEach((pt) => boundsPoints.push(pt));
+      L.polyline(activePath, {
+        color: '#93c5fd',
+        weight: 11,
+        opacity: 0.38,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(group);
       const activeLine = L.polyline(activePath, {
         color: '#2563eb',
-        weight: 6,
-        opacity: 0.95
+        weight: 5.5,
+        opacity: 0.96,
+        lineCap: 'round',
+        lineJoin: 'round'
       }).addTo(group);
       activeLine.bindTooltip(
         `Route ${selectedRouteIdx + 1}: ${activeOpt.distanceKm.toFixed(1)} km • ${formatDuration(activeOpt.durationMinutes)} • ${activeOpt.roadSummary?.highwayPercent ?? 0}% Hwy`,
-        { sticky: true }
+        { sticky: true, className: 'route-polyline-tooltip' }
       );
     } else {
       const coords = wps.map((w) => [w.lat, w.lng]);
       coords.forEach((pt) => boundsPoints.push(pt));
       if (coords.length >= 2) {
-        L.polyline(coords, { color: '#2563eb', weight: 5, opacity: 0.9 }).addTo(group);
+        L.polyline(coords, {
+          color: '#93c5fd',
+          weight: 8,
+          opacity: 0.3,
+          lineCap: 'round'
+        }).addTo(group);
+        L.polyline(coords, {
+          color: '#3b82f6',
+          weight: 4.5,
+          opacity: 0.9,
+          dashArray: '7, 7',
+          lineCap: 'round'
+        }).addTo(group);
       }
     }
 
@@ -264,19 +294,22 @@ export default function RoutePlanner({
       boundsPoints.push([wp.lat, wp.lng]);
       const isOrigin = idx === 0;
       const isDest = idx === wps.length - 1;
-      const pinColor = isOrigin ? '#2563eb' : isDest ? '#10b981' : '#64748b';
-      const pinLabel = isOrigin ? '▶' : isDest ? '⚑' : String(idx + 1);
-      const roleText = isOrigin ? 'From (Origin)' : isDest ? 'To (Destination)' : `Via Stop #${idx}`;
+      const pinVariant = isOrigin ? 'origin' : isDest ? 'dest' : 'via';
+      const pinLabel = isOrigin ? 'A' : isDest ? 'B' : String(idx);
+      const roleText = isOrigin ? 'Origin' : isDest ? 'Destination' : `Via Stop #${idx}`;
 
       const icon = L.divIcon({
         className: 'custom-leaflet-pin',
-        html: `<div style="background-color:${pinColor};width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:white;font-weight:bold;font-size:11px;box-shadow:0 4px 10px rgba(0,0,0,0.35);border:2.5px solid white;">${pinLabel}</div>`,
+        html: `<div class="map-pin-badge ${pinVariant}">${pinLabel}</div>`,
         iconSize: [30, 30],
         iconAnchor: [15, 15]
       });
 
+      const tipEl = document.createElement('span');
+      tipEl.textContent = `${wp.name} (${roleText})`;
+
       L.marker([wp.lat, wp.lng], { icon })
-        .bindTooltip(`${wp.name} (${roleText})`, { direction: 'top', offset: [0, -10] })
+        .bindTooltip(tipEl, { direction: 'top', offset: [0, -12], className: 'route-polyline-tooltip' })
         .addTo(group);
     });
 
@@ -910,32 +943,106 @@ export default function RoutePlanner({
               {result && (
                 <div className="map-distance-header-banner" style={{ display: 'flex' }}>
                   <div className="map-distance-route-title">
-                    <i className="fas fa-map-marker-alt text-danger" />
+                    <i className="fas fa-route text-primary" />
                     <span>
                       {result.waypoints[0].name} ➔ {result.waypoints[result.waypoints.length - 1].name}
                     </span>
                   </div>
-                  <div className="map-distance-pill">
-                    <i className="fas fa-road" />
-                    <span>
-                      {activeDistanceKm.toFixed(1)} km
-                      {routesList.length > 1 && (
-                        <> (vs {routesList.filter((_, i) => i !== selectedRouteIdx).map((r) => `${r.distanceKm.toFixed(1)} km`).join(' / ')})</>
-                      )}
-                    </span>
+                  <div className="map-header-meta">
+                    <div className="map-distance-pill">
+                      <i className="fas fa-road" />
+                      <span>{activeDistanceKm.toFixed(1)} km</span>
+                    </div>
+                    {durationText && (
+                      <span className="map-meta-chip">
+                        <i className="far fa-clock" /> {durationText}
+                      </span>
+                    )}
+                    {activeRoadSummary && (
+                      <span className="map-meta-chip">
+                        <i className="fas fa-highway" /> {activeRoadSummary.highwayPercent}% Hwy
+                      </span>
+                    )}
                   </div>
                 </div>
               )}
 
-              <div ref={mapElRef} id="map" />
+              <div className="map-canvas-stage">
+                <div ref={mapElRef} id="map" />
 
-              <div className="map-controls-overlay">
-                <button type="button" className="map-control-btn" onClick={handleFitMap}>
-                  <i className="fas fa-expand" /> Reset View
-                </button>
-                <button type="button" className="map-control-btn" onClick={() => handleSwap(true)}>
-                  <i className="fas fa-exchange-alt" /> Reverse
-                </button>
+                <div className="map-controls-overlay">
+                  <button type="button" className="map-control-btn" onClick={handleFitMap} title="Fit route to screen">
+                    <i className="fas fa-expand" /> Fit Route
+                  </button>
+                  <button type="button" className="map-control-btn" onClick={() => handleSwap(true)} title="Swap origin and destination">
+                    <i className="fas fa-exchange-alt" /> Reverse
+                  </button>
+                  {stops.length > 0 && (
+                    <button
+                      type="button"
+                      className="map-control-btn"
+                      title="Remove intermediate via stops"
+                      onClick={() => {
+                        setStops([]);
+                        if (originWp && destWp) runCalculation([originWp, destWp]);
+                      }}
+                    >
+                      <i className="fas fa-times-circle text-warning" /> Clear {stops.length} {stops.length === 1 ? 'Stop' : 'Stops'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="map-footer-bar">
+                {routesList.length > 1 && (
+                  <div className="map-route-quick-pills" role="group" aria-label="Switch route on map">
+                    {routesList.map((r, idx) => (
+                      <button
+                        key={`map-pill-${r.routeId || idx}`}
+                        type="button"
+                        className={`map-route-pill-btn ${idx === selectedRouteIdx ? 'active' : ''}`}
+                        onClick={() => setSelectedRouteIdx(idx)}
+                      >
+                        <i className={`fas ${idx === selectedRouteIdx ? 'fa-check-circle' : 'fa-code-branch'}`} />
+                        <span>Route {idx + 1}</span>
+                        <span>&middot;</span>
+                        <span>{r.distanceKm.toFixed(1)} km</span>
+                        <span className="opacity-75">({formatDuration(r.durationMinutes)})</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="map-legend-row">
+                  <div className="map-legend-items">
+                    <span className="map-legend-item">
+                      <span className="map-legend-dot" style={{ background: '#2563eb' }} />
+                      Origin (A)
+                    </span>
+                    <span className="map-legend-item">
+                      <span className="map-legend-dot" style={{ background: '#f59e0b' }} />
+                      Via Stop
+                    </span>
+                    <span className="map-legend-item">
+                      <span className="map-legend-dot" style={{ background: '#10b981' }} />
+                      Destination (B)
+                    </span>
+                    <span className="map-legend-item">
+                      <span className="map-legend-line" style={{ background: '#2563eb' }} />
+                      Active Route
+                    </span>
+                    {routesList.length > 1 && (
+                      <span className="map-legend-item">
+                        <span className="map-legend-line alt" />
+                        Alt Route (click line)
+                      </span>
+                    )}
+                  </div>
+                  <span>
+                    <i className="fas fa-hand-pointer me-1 text-primary" />
+                    Click map to drop a Via stop
+                  </span>
+                </div>
               </div>
             </div>
           </div>

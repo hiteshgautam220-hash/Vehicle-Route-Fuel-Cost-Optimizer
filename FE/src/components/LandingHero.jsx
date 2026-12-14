@@ -26,9 +26,19 @@ export default function LandingHero({ totalCitiesCount, onLaunchPreset, onNaviga
     attachBaseTileLayer(map, { showAttribution: false });
 
     L.polyline(HERO_ROUTE_COORDS, {
+      color: '#93c5fd',
+      weight: 10,
+      opacity: 0.35,
+      lineCap: 'round',
+      lineJoin: 'round'
+    }).addTo(map);
+
+    L.polyline(HERO_ROUTE_COORDS, {
       color: '#2563eb',
       weight: 5,
-      opacity: 0.9
+      opacity: 0.94,
+      lineCap: 'round',
+      lineJoin: 'round'
     }).addTo(map);
 
     HERO_CITIES.forEach((city) => {
