@@ -2,6 +2,14 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
+const ALLOWED_AVATAR_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const FUEL_MILEAGE_HINTS = {
+  cng: 'Typical CNG mileage: 22–28 km/kg',
+  petrol: 'Typical Petrol mileage: 14–18 km/L',
+  diesel: 'Typical Diesel mileage: 18–24 km/L'
+};
+
 export default function ProfileModal({ open, onClose }) {
   const { user, updateProfile, uploadAvatar } = useAuth();
   const { showToast } = useToast();
@@ -20,16 +28,37 @@ export default function ProfileModal({ open, onClose }) {
     }
   }, [user, open]);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
   if (!open || !user) return null;
 
   const handleSave = async (e) => {
     e.preventDefault();
+    const trimmedName = name.trim();
+    const mileageNum = Number(vehicleMileage);
+
+    if (trimmedName.length < 2) {
+      showToast('Full name must be at least 2 characters.', 'error');
+      return;
+    }
+    if (!Number.isFinite(mileageNum) || mileageNum < 1 || mileageNum > 500) {
+      showToast('Vehicle mileage must be between 1 and 500 km/unit.', 'error');
+      return;
+    }
+
     setSaving(true);
     try {
       await updateProfile({
-        name: name.trim(),
+        name: trimmedName,
         fuelPreference,
-        vehicleMileage: Number(vehicleMileage)
+        vehicleMileage: mileageNum
       });
       showToast('Profile updated successfully!', 'success');
       onClose();
@@ -43,6 +72,18 @@ export default function ProfileModal({ open, onClose }) {
   const handleAvatarChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
+      showToast('Please select a JPG, PNG, or WebP image.', 'error');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      showToast('Avatar image must be 2 MB or smaller.', 'error');
+      e.target.value = '';
+      return;
+    }
+
     setUploading(true);
     try {
       await uploadAvatar(file);
@@ -61,13 +102,14 @@ export default function ProfileModal({ open, onClose }) {
       tabIndex="-1"
       role="dialog"
       aria-modal="true"
+      aria-labelledby="profile-modal-title"
       style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)', zIndex: 1080 }}
       onClick={onClose}
     >
       <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
         <div className="modal-content border-0 shadow-lg">
           <div className="modal-header border-bottom">
-            <h5 className="modal-title fw-bold">
+            <h5 id="profile-modal-title" className="modal-title fw-bold">
               <i className="fas fa-user-cog text-primary me-2" /> Profile &amp; Vehicle Settings
             </h5>
             <button type="button" className="btn-close" aria-label="Close" onClick={onClose} />
@@ -120,7 +162,7 @@ export default function ProfileModal({ open, onClose }) {
                   required
                 />
               </div>
-              <div className="row g-2 mb-3">
+              <div className="row g-2 mb-2">
                 <div className="col-6">
                   <label className="form-label small fw-semibold">Preferred Fuel</label>
                   <select
@@ -147,6 +189,7 @@ export default function ProfileModal({ open, onClose }) {
                   />
                 </div>
               </div>
+              <div className="form-text mb-3">{FUEL_MILEAGE_HINTS[fuelPreference]}</div>
               <button type="submit" className="btn btn-primary w-100" disabled={saving}>
                 {saving ? 'Saving...' : 'Save Profile'}
               </button>
