@@ -56,16 +56,16 @@ Vehicle-Route-Fuel-Cost-Optimizer/
 ## Key Features
 
 - **Multi-Stop Indian Highway Journey Planner**:
-  - Autocomplete search across 4,200+ Indian cities streamed from `CE2/data/cities.csv`.
-  - Leaflet.js interactive map rendering real OpenStreetMap road polylines across selectable alternative routes.
+  - Keyboard-accessible autocomplete search across 4,200+ Indian cities streamed from `CE2/data/cities.csv` (prioritizing exact and prefix matches).
+  - Intermediate via-stop reordering (move stops up/down), Leaflet.js interactive map rendering real OpenStreetMap road polylines across selectable alternative routes.
   - Multi-route road-quality & highway scoring (Expressway / NH share, speed calibration, priority sorting by Best Overall / Fastest / Lowest Real Fuel / Shortest), 2-opt intermediate stop-reordering, and calibrated fallback.
 - **Multi-Fuel Economics, Tolls & Trip Reports**:
   - Vehicle class presets (*Hatchback*, *Sedan*, *SUV / MPV*, *2-Wheeler*, *Commercial LCV*), AC/Load efficiency modifiers, and single-tank refuel range alerts.
   - Side-by-side Petrol, Diesel, and CNG cost (`₹`), quantity (`L` / `kg`), CO₂ emissions, and optional Indian FASTag highway toll estimation.
-  - Interactive Fuel Cost Simulator, Daily Commute Savings Calculator, Metro City Fuel Rates matrix, and printable/CSV/copyable **Trip Cost Reports**.
+  - Interactive Fuel Cost Simulator with vehicle & city presets and live CO₂ comparison, Daily Commute Savings Calculator, Metro City Fuel Rates matrix, and printable/CSV/copyable **Trip Cost Reports**.
 - **User Accounts, Saved Trips & Private Receipts**:
   - Register and sign in using bcrypt-hashed passwords and signed JWT Bearer tokens.
-  - Save, edit, search, reload, and delete trips in MongoDB with server-side cost verification and strict owner authorization (`403 Forbidden` on cross-user access).
+  - Save, edit (title, notes, mileage, fuel price, and toll toggle), filter by fuel type, search, reload, and delete trips in MongoDB with aggregated portfolio stats (`/api/trips/stats`), server-side cost verification, and strict owner authorization (`403 Forbidden` on cross-user access).
   - Upload profile avatars and private trip receipts verified by file magic bytes (`JPEG`, `PNG`, `WebP`, `PDF`).
 
 ---
@@ -119,7 +119,7 @@ npm start       # Serves FE/dist/ and CE2 API on http://localhost:5000
 | :--- | :--- | :--- |
 | **Health** | `GET /api/health` | Public |
 | **Auth & Profile** | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `PUT /api/auth/profile`, `POST /api/auth/avatar` | Public (`register`/`login`/`logout`) / Bearer JWT |
-| **Trips CRUD & Receipts** | `GET /api/trips`, `POST /api/trips`, `GET /api/trips/:id`, `PUT /api/trips/:id`, `DELETE /api/trips/:id`, `POST /api/trips/:id/attachment`, `GET /api/trips/:id/attachment` | Bearer JWT (Owner-only) |
+| **Trips CRUD & Receipts** | `GET /api/trips` (supports `q`, `fuelType`, `page`, `limit`), `GET /api/trips/stats`, `POST /api/trips`, `GET /api/trips/:id`, `PUT /api/trips/:id`, `DELETE /api/trips/:id`, `POST /api/trips/:id/attachment`, `GET /api/trips/:id/attachment` | Bearer JWT (Owner-only) |
 | **Route Calculation** | `POST /api/routes/calculate` | Public |
 | **City Fuel Rates** | `GET /api/fuel-rates`, `GET /api/fuel-rates/:city`, `POST /api/fuel-rates` | Public (`GET`) / Admin & Fleet (`POST`) |
 | **Cities GIS** | `GET /api/cities`, `GET /api/cities/stats` | Public |

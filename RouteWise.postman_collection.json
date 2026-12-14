@@ -240,7 +240,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/trips?page=1&limit=10",
+              "raw": "{{baseUrl}}/api/trips?page=1&limit=10&fuelType=cng",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -256,7 +256,35 @@
                 {
                   "key": "limit",
                   "value": "10"
+                },
+                {
+                  "key": "fuelType",
+                  "value": "cng",
+                  "disabled": true
                 }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Saved Trip Portfolio Stats",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/trips/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "trips",
+                "stats"
               ]
             }
           }
@@ -300,7 +328,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"notes\": \"Updated notes from Postman automated test\"\n}"
+              "raw": "{\n  \"notes\": \"Updated notes from Postman automated test\",\n  \"fuelEfficiency\": 24,\n  \"fuelPrice\": 76.00,\n  \"includeTolls\": true\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/trips/{{tripId}}",
