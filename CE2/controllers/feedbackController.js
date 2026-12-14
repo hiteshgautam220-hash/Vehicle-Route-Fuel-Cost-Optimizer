@@ -8,6 +8,7 @@ const appEvents = require('../utils/appEvents');
 const { requireDbOrFallback } = require('../config/db');
 const { parseBody, feedbackSchema } = require('../utils/validation');
 
+const MAX_FALLBACK_FEEDBACK = 200;
 const memoryFeedbackFallback = [];
 
 // @desc    Submit user feedback or inquiry
@@ -27,11 +28,11 @@ async function submitFeedback(req, res, next) {
         }
 
         const feedbackData = {
-            name: data.name,
+            name: data.name.trim(),
             email: data.email.toLowerCase(),
-            topic: data.topic,
-            subject: data.subject,
-            message: data.message,
+            topic: data.topic.trim(),
+            subject: data.subject.trim(),
+            message: data.message.trim(),
             user: req.user ? req.user._id : null
         };
 
@@ -45,6 +46,9 @@ async function submitFeedback(req, res, next) {
                 createdAt: new Date().toISOString()
             };
             memoryFeedbackFallback.unshift(savedRecord);
+            if (memoryFeedbackFallback.length > MAX_FALLBACK_FEEDBACK) {
+                memoryFeedbackFallback.length = MAX_FALLBACK_FEEDBACK;
+            }
         }
 
         // Emit application event

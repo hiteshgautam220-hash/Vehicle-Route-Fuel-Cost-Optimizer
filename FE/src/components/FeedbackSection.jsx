@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -21,9 +21,22 @@ export default function FeedbackSection({ totalCitiesCount }) {
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [lastReference, setLastReference] = useState(null);
+
+  useEffect(() => {
+    if (!user) return;
+    setName((prev) => (prev.trim() ? prev : user.name || ''));
+    setEmail((prev) => (prev.trim() ? prev : user.email || ''));
+  }, [user]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const trimmedMessage = message.trim();
+    if (trimmedMessage.length < 5) {
+      showToast('Please enter a message of at least 5 characters.', 'error');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await api.feedback.submit({
@@ -31,9 +44,11 @@ export default function FeedbackSection({ totalCitiesCount }) {
         email: email.trim(),
         topic,
         subject: subject.trim(),
-        message: message.trim()
+        message: trimmedMessage
       });
-      showToast(`Message received! Feedback Reference: #${String(res.feedbackId).slice(-6)}`, 'success');
+      const refCode = String(res.feedbackId).slice(-6);
+      setLastReference(refCode);
+      showToast(`Message received! Feedback Reference: #${refCode}`, 'success');
       setMessage('');
     } catch (err) {
       showToast(err.message || 'Failed to submit feedback.', 'error');
@@ -168,7 +183,7 @@ export default function FeedbackSection({ totalCitiesCount }) {
                         <strong className="text-dark support-email-text">support@routewise.in</strong>
                       </div>
                     </div>
-                    <button type="button" className="btn-copy-email" onClick={handleCopyEmail} title="Copy email address">
+                    <button type="button" className="btn-copy-email" onClick={handleCopyEmail} title="Copy email address" aria-label="Copy support email address">
                       <i className={`fas ${copied ? 'fa-check text-success' : 'fa-copy'}`} />
                     </button>
                   </div>
@@ -177,13 +192,13 @@ export default function FeedbackSection({ totalCitiesCount }) {
                 <div>
                   <div className="small text-muted fw-semibold mb-2">Connect with Developer:</div>
                   <div className="d-flex align-items-center gap-2">
-                    <a href="https://github.com" target="_blank" rel="noreferrer" className="social-icon-btn social-github" title="GitHub">
+                    <a href="https://github.com" target="_blank" rel="noreferrer" className="social-icon-btn social-github" title="GitHub" aria-label="GitHub">
                       <i className="fab fa-github" />
                     </a>
-                    <a href="https://linkedin.com" target="_blank" rel="noreferrer" className="social-icon-btn social-linkedin" title="LinkedIn">
+                    <a href="https://linkedin.com" target="_blank" rel="noreferrer" className="social-icon-btn social-linkedin" title="LinkedIn" aria-label="LinkedIn">
                       <i className="fab fa-linkedin-in" />
                     </a>
-                    <a href="mailto:support@routewise.in" className="social-icon-btn social-email" title="Email Us">
+                    <a href="mailto:support@routewise.in" className="social-icon-btn social-email" title="Email Us" aria-label="Email Support">
                       <i className="fas fa-envelope" />
                     </a>
                   </div>
@@ -200,6 +215,19 @@ export default function FeedbackSection({ totalCitiesCount }) {
               <p className="text-muted small mb-3">
                 Select a topic below to quickly fill your subject or type your customized message.
               </p>
+
+              {lastReference && (
+                <div className="alert alert-success alert-dismissible fade show py-2 px-3 small mb-3" role="status">
+                  <i className="fas fa-check-circle me-1" />
+                  Feedback submitted! Reference <strong>#{lastReference}</strong>
+                  <button
+                    type="button"
+                    className="btn-close btn-close-sm"
+                    aria-label="Dismiss confirmation"
+                    onClick={() => setLastReference(null)}
+                  />
+                </div>
+              )}
 
               <div className="mb-3">
                 <label className="form-label small fw-bold text-muted mb-1 d-block">Quick Topic:</label>
