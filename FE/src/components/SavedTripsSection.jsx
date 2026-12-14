@@ -46,6 +46,7 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
 
   const [trips, setTrips] = useState([]);
   const [totalTrips, setTotalTrips] = useState(0);
+  const [tripStats, setTripStats] = useState(null);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [fuelFilter, setFuelFilter] = useState('all');
@@ -55,6 +56,9 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
   const [editingTrip, setEditingTrip] = useState(null);
   const [editTitle, setEditTitle] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editEfficiency, setEditEfficiency] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+  const [editIncludeTolls, setEditIncludeTolls] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -66,18 +70,25 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
     if (!user) {
       setTrips([]);
       setTotalTrips(0);
+      setTripStats(null);
       if (onCountChange) onCountChange(0);
       return;
     }
     setLoading(true);
     try {
-      const res = await api.trips.getAll({ page, limit: 20, q: search.trim() });
-      const list = Array.isArray(res.trips) ? res.trips : [];
-      const total = res.total ?? list.length;
+      const [tripsRes, statsRes] = await Promise.all([
+        api.trips.getAll({ page, limit: 20, q: search.trim(), fuelType: fuelFilter }),
+        api.trips.getStats().catch(() => null)
+      ]);
+      const list = Array.isArray(tripsRes.trips) ? tripsRes.trips : [];
+      const total = tripsRes.total ?? list.length;
       setTrips(list);
       setTotalTrips(total);
-      setPages(res.pages || 1);
-      if (onCountChange && !search.trim()) {
+      setPages(tripsRes.pages || 1);
+      if (statsRes?.stats) {
+        setTripStats(statsRes.stats);
+        if (onCountChange) onCountChange(statsRes.stats.totalTrips);
+      } else if (onCountChange && !search.trim() && fuelFilter === 'all') {
         onCountChange(total);
       }
     } catch (err) {
@@ -85,7 +96,7 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
     } finally {
       setLoading(false);
     }
-  }, [user, page, search, onCountChange, showToast]);
+  }, [user, page, search, fuelFilter, onCountChange, showToast]);
 
   useEffect(() => {
     if (open) fetchTrips();
@@ -120,10 +131,7 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, receiptPreview, editingTrip, confirmDeleteId, onClose]);
 
-  const visibleTrips = useMemo(() => {
-    if (fuelFilter === 'all') return trips;
-    return trips.filter((t) => (t.fuelType || 'cng').toLowerCase() === fuelFilter);
-  }, [trips, fuelFilter]);
+  const visibleTrips = useMemo(() => trips, [trips]);
 
   if (!open) return null;
 
@@ -144,13 +152,22 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editingTrip) return;
+    const effNum = Number(editEfficiency);
+    const priceNum = Number(editPrice);
+    if (!Number.isFinite(effNum) || effNum <= 0 || !Number.isFinite(priceNum) || priceNum <= 0) {
+      showToast('Fuel efficiency and price must be positive numbers.', 'warning');
+      return;
+    }
     setSavingEdit(true);
     try {
       await api.trips.update(editingTrip._id, {
         title: editTitle.trim(),
-        notes: editNotes.trim()
+        notes: editNotes.trim(),
+        fuelEfficiency: effNum,
+        fuelPrice: priceNum,
+        includeTolls: editIncludeTolls
       });
-      showToast('Trip updated!', 'success');
+      showToast('Trip updated and costs recalculated!', 'success');
       setEditingTrip(null);
       fetchTrips();
     } catch (err) {
@@ -281,13 +298,45 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
                         key={opt.id}
                         type="button"
                         className={`saved-trips-filter-btn ${fuelFilter === opt.id ? 'active' : ''}`}
-                        onClick={() => setFuelFilter(opt.id)}
+                        onClick={() => {
+                          setPage(1);
+                          setFuelFilter(opt.id);
+                        }}
                       >
                         {opt.label}
                       </button>
                     ))}
                   </div>
                 </div>
+
+                {tripStats && tripStats.totalTrips > 0 && (
+                  <div className="saved-trips-summary-grid" aria-label="Saved trips summary">
+                    <div className="saved-trips-summary-card">
+                      <div className="saved-trips-summary-label">Total Distance</div>
+                      <div className="saved-trips-summary-val">{tripStats.totalDistanceKm.toLocaleString('en-IN')} km</div>
+                      <div className="saved-trips-summary-sub">{tripStats.totalTrips} saved {tripStats.totalTrips === 1 ? 'trip' : 'trips'}</div>
+                    </div>
+                    <div className="saved-trips-summary-card">
+                      <div className="saved-trips-summary-label">Total Est. Spend</div>
+                      <div className="saved-trips-summary-val text-success">₹{tripStats.totalTrueCost.toLocaleString('en-IN')}</div>
+                      <div className="saved-trips-summary-sub">
+                        {tripStats.totalTollCost > 0
+                          ? `Incl. ₹${tripStats.totalTollCost.toLocaleString('en-IN')} tolls`
+                          : 'Fuel estimate'}
+                      </div>
+                    </div>
+                    <div className="saved-trips-summary-card">
+                      <div className="saved-trips-summary-label">CNG Savings</div>
+                      <div className="saved-trips-summary-val text-primary">₹{tripStats.totalCngSavings.toLocaleString('en-IN')}</div>
+                      <div className="saved-trips-summary-sub">vs. Petrol benchmark</div>
+                    </div>
+                    <div className="saved-trips-summary-card">
+                      <div className="saved-trips-summary-label">CO₂ Footprint</div>
+                      <div className="saved-trips-summary-val">{tripStats.totalCo2Kg.toLocaleString('en-IN')} kg</div>
+                      <div className="saved-trips-summary-sub">Estimated emissions</div>
+                    </div>
+                  </div>
+                )}
 
                 {loading ? (
                   <div className="text-center py-5 text-muted">
@@ -383,6 +432,9 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
                                 setEditingTrip(trip);
                                 setEditTitle(trip.title || '');
                                 setEditNotes(trip.notes || '');
+                                setEditEfficiency(String(trip.fuelEfficiency ?? 25));
+                                setEditPrice(String(trip.fuelPrice ?? 75.09));
+                                setEditIncludeTolls(Boolean(trip.includeTolls));
                               }}
                             >
                               <i className="fas fa-edit" />
@@ -601,6 +653,48 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
                     onChange={(e) => setEditTitle(e.target.value)}
                   />
                 </div>
+                <div className="row g-2 mb-3">
+                  <div className="col-6">
+                    <label className="form-label small fw-semibold">Efficiency (km/unit)</label>
+                    <input
+                      type="number"
+                      className="form-control form-control-sm"
+                      min="1"
+                      max="500"
+                      step="0.1"
+                      required
+                      value={editEfficiency}
+                      onChange={(e) => setEditEfficiency(e.target.value)}
+                    />
+                  </div>
+                  <div className="col-6">
+                    <label className="form-label small fw-semibold">Fuel Price (₹/unit)</label>
+                    <input
+                      type="number"
+                      className="form-control form-control-sm"
+                      min="1"
+                      max="10000"
+                      step="0.01"
+                      required
+                      value={editPrice}
+                      onChange={(e) => setEditPrice(e.target.value)}
+                    />
+                  </div>
+                </div>
+                {Number(editingTrip.estimatedTollCost) > 0 && (
+                  <div className="form-check form-switch mb-3">
+                    <input
+                      id="edit-trip-tolls"
+                      type="checkbox"
+                      className="form-check-input"
+                      checked={editIncludeTolls}
+                      onChange={(e) => setEditIncludeTolls(e.target.checked)}
+                    />
+                    <label htmlFor="edit-trip-tolls" className="form-check-label small fw-semibold">
+                      Include FASTag toll estimate (+₹{Math.round(Number(editingTrip.estimatedTollCost))})
+                    </label>
+                  </div>
+                )}
                 <div>
                   <label className="form-label small fw-semibold">Notes</label>
                   <textarea

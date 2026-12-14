@@ -68,11 +68,13 @@ export const api = {
     getAll: (search = '') => request(`/api/fuel-rates${search ? `?search=${encodeURIComponent(search)}` : ''}`)
   },
   trips: {
-    getAll: ({ page = 1, limit = 20, q = '' } = {}) => {
+    getAll: ({ page = 1, limit = 20, q = '', fuelType = '' } = {}) => {
       const params = new URLSearchParams({ page: String(page), limit: String(limit) });
       if (q) params.set('q', q);
+      if (fuelType && fuelType !== 'all') params.set('fuelType', fuelType);
       return request(`/api/trips?${params.toString()}`);
     },
+    getStats: () => request('/api/trips/stats'),
     create: (payload) => request('/api/trips', { method: 'POST', body: JSON.stringify(payload) }),
     update: (id, payload) => request(`/api/trips/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
     remove: (id) => request(`/api/trips/${encodeURIComponent(id)}`, { method: 'DELETE' }),
