@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { attachBaseTileLayer } from '../utils/mapTiles';
 
 const TripReportModal = lazy(() => import('./TripReportModal'));
 import { api } from '../api/client';
@@ -178,11 +179,7 @@ export default function RoutePlanner({
     if (!mapElRef.current || mapRef.current) return;
     const map = L.map(mapElRef.current).setView([20.5937, 78.9629], 5);
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-      subdomains: 'abcd',
-      maxZoom: 19
-    }).addTo(map);
+    attachBaseTileLayer(map, { showAttribution: true });
 
     const group = L.layerGroup().addTo(map);
     mapRef.current = map;

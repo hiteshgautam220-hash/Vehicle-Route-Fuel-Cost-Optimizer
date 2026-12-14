@@ -41,8 +41,9 @@ app.use(helmet({
                 "'self'",
                 'data:',
                 'blob:',
-                'https://*.basemaps.cartocdn.com',
-                'https://*.tile.openstreetmap.org'
+                'https://tile.openstreetmap.org',
+                'https://*.tile.openstreetmap.org',
+                'https://server.arcgisonline.com'
             ],
             connectSrc: [
                 "'self'",

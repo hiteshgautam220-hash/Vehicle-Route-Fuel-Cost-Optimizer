@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { FEATURED_ROUTES, HERO_CITIES, HERO_ROUTE_COORDS } from '../data/defaults';
+import { attachBaseTileLayer } from '../utils/mapTiles';
 
 export default function LandingHero({ totalCitiesCount, onLaunchPreset, onNavigate }) {
   const heroMapElRef = useRef(null);
@@ -22,10 +23,7 @@ export default function LandingHero({ totalCitiesCount, onLaunchPreset, onNaviga
       keyboard: false
     });
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      subdomains: 'abcd',
-      maxZoom: 19
-    }).addTo(map);
+    attachBaseTileLayer(map, { showAttribution: false });
 
     L.polyline(HERO_ROUTE_COORDS, {
       color: '#2563eb',
