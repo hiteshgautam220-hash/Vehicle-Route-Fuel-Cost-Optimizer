@@ -1,15 +1,54 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+
+const FUEL_FILTER_OPTIONS = [
+  { id: 'all', label: 'All' },
+  { id: 'cng', label: 'CNG' },
+  { id: 'petrol', label: 'Petrol' },
+  { id: 'diesel', label: 'Diesel' },
+  { id: 'compare', label: 'Compare' }
+];
+
+function formatDuration(minutes) {
+  const mins = Math.round(Number(minutes) || 0);
+  if (mins <= 0) return null;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`;
+}
+
+function formatSavedDate(isoDate) {
+  if (!isoDate) return null;
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function getFuelPillMeta(fuelType) {
+  switch ((fuelType || 'cng').toLowerCase()) {
+    case 'petrol':
+      return { className: 'st-pill-petrol', icon: 'fa-gas-pump', label: 'PETROL' };
+    case 'diesel':
+      return { className: 'st-pill-diesel', icon: 'fa-truck', label: 'DIESEL' };
+    case 'compare':
+      return { className: 'st-pill-compare', icon: 'fa-layer-group', label: 'COMPARE' };
+    case 'cng':
+    default:
+      return { className: 'st-pill-cng', icon: 'fa-leaf', label: 'CNG' };
+  }
+}
 
 export default function SavedTripsSection({ open, onClose, refreshKey, onCountChange, onLoadTrip }) {
   const { user, openAuthModal } = useAuth();
   const { showToast } = useToast();
 
   const [trips, setTrips] = useState([]);
+  const [totalTrips, setTotalTrips] = useState(0);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [fuelFilter, setFuelFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
 
@@ -18,12 +57,15 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
   const [editNotes, setEditNotes] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   const [uploadingId, setUploadingId] = useState(null);
   const [receiptPreview, setReceiptPreview] = useState(null);
 
   const fetchTrips = useCallback(async () => {
     if (!user) {
       setTrips([]);
+      setTotalTrips(0);
       if (onCountChange) onCountChange(0);
       return;
     }
@@ -31,10 +73,12 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
     try {
       const res = await api.trips.getAll({ page, limit: 20, q: search.trim() });
       const list = Array.isArray(res.trips) ? res.trips : [];
+      const total = res.total ?? list.length;
       setTrips(list);
+      setTotalTrips(total);
       setPages(res.pages || 1);
       if (onCountChange && !search.trim()) {
-        onCountChange(res.total ?? list.length);
+        onCountChange(total);
       }
     } catch (err) {
       showToast(err.message || 'Failed to load saved trips.', 'error');
@@ -53,16 +97,47 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
     };
   }, [receiptPreview]);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (receiptPreview) {
+        if (receiptPreview.blobUrl) URL.revokeObjectURL(receiptPreview.blobUrl);
+        setReceiptPreview(null);
+        return;
+      }
+      if (editingTrip) {
+        setEditingTrip(null);
+        return;
+      }
+      if (confirmDeleteId) {
+        setConfirmDeleteId(null);
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, receiptPreview, editingTrip, confirmDeleteId, onClose]);
+
+  const visibleTrips = useMemo(() => {
+    if (fuelFilter === 'all') return trips;
+    return trips.filter((t) => (t.fuelType || 'cng').toLowerCase() === fuelFilter);
+  }, [trips, fuelFilter]);
+
   if (!open) return null;
 
-  const handleDelete = async (trip) => {
-    if (!window.confirm(`Are you sure you want to permanently delete "${trip.title}"?`)) return;
+  const handleConfirmDelete = async (trip) => {
+    setDeletingId(trip._id);
     try {
       await api.trips.remove(trip._id);
+      setConfirmDeleteId(null);
       showToast('Trip removed from database.', 'info');
       fetchTrips();
     } catch (err) {
       showToast(err.message || 'Failed to delete trip.', 'error');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -115,34 +190,49 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
 
   return (
     <div
-      className="modal d-block"
+      className="modal d-block saved-trips-backdrop"
       tabIndex="-1"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)', zIndex: 1080 }}
+      style={{ zIndex: 1080 }}
       onClick={onClose}
     >
-      <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-dialog modal-dialog-centered modal-lg saved-trips-dialog"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-content">
-          <div className="modal-header">
-            <h5 className="modal-title fw-bold">
-              <i className="fas fa-bookmark text-primary me-2" />My Saved Trips
-            </h5>
+          <div className="modal-header saved-trips-header">
+            <div className="d-flex align-items-center gap-2">
+              <span className="saved-trips-header-icon">
+                <i className="fas fa-bookmark" />
+              </span>
+              <div>
+                <div className="d-flex align-items-center gap-2">
+                  <h5 className="modal-title fw-bold mb-0">My Saved Trips</h5>
+                  {user && !loading && (
+                    <span className="saved-trips-count-pill">
+                      {totalTrips} {totalTrips === 1 ? 'trip' : 'trips'}
+                    </span>
+                  )}
+                </div>
+                {user && (
+                  <div className="small text-muted" style={{ fontSize: '11.5px', lineHeight: 1.2 }}>
+                    Reload routes, attach toll/fuel receipts, or edit trip notes
+                  </div>
+                )}
+              </div>
+            </div>
             <button type="button" className="btn-close" aria-label="Close" onClick={onClose} />
           </div>
 
-          <div className="modal-body" style={{ maxHeight: '75vh', overflowY: 'auto' }}>
+          <div className="modal-body" style={{ maxHeight: '76vh', overflowY: 'auto' }}>
             {!user ? (
-              <div className="text-center py-4">
-                <div className="mb-3">
-                  <span
-                    className="d-inline-flex align-items-center justify-content-center bg-primary bg-opacity-10 text-primary rounded-circle"
-                    style={{ width: 60, height: 60, fontSize: 26 }}
-                  >
-                    <i className="fas fa-bookmark" />
-                  </span>
+              <div className="saved-trips-empty my-2">
+                <div className="saved-trips-empty-icon">
+                  <i className="fas fa-bookmark" />
                 </div>
-                <h5 className="fw-bold text-dark mb-2">Guest Mode Active</h5>
+                <h5 className="fw-bold mb-2">Guest Mode Active</h5>
                 <p className="text-muted small mb-4 mx-auto" style={{ maxWidth: 440 }}>
-                  You are exploring in <strong>Guest Mode</strong>. Saved trips and private receipts are securely stored in MongoDB under user accounts.
+                  You are exploring in <strong>Guest Mode</strong>. Sign in or create an account to save routes, compare trips, and upload private receipts.
                 </p>
                 <button
                   type="button"
@@ -157,136 +247,301 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
               </div>
             ) : (
               <>
-                <div className="mb-3">
-                  <input
-                    type="search"
-                    className="form-control form-control-sm"
-                    placeholder="Search saved trips by title or city..."
-                    value={search}
-                    onChange={(e) => {
-                      setPage(1);
-                      setSearch(e.target.value);
-                    }}
-                  />
+                <div className="saved-trips-toolbar">
+                  <div className="saved-trips-search-wrap">
+                    <i className="fas fa-search saved-trips-search-icon" />
+                    <input
+                      type="text"
+                      className="form-control form-control-sm saved-trips-search-input"
+                      placeholder="Search saved trips by title or city..."
+                      value={search}
+                      onChange={(e) => {
+                        setPage(1);
+                        setSearch(e.target.value);
+                      }}
+                    />
+                    {search && (
+                      <button
+                        type="button"
+                        className="saved-trips-search-clear"
+                        aria-label="Clear search"
+                        onClick={() => {
+                          setPage(1);
+                          setSearch('');
+                        }}
+                      >
+                        <i className="fas fa-times" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="saved-trips-filter-row" role="group" aria-label="Filter by fuel type">
+                    {FUEL_FILTER_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`saved-trips-filter-btn ${fuelFilter === opt.id ? 'active' : ''}`}
+                        onClick={() => setFuelFilter(opt.id)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {loading ? (
-                  <div className="text-center py-4 text-muted">
+                  <div className="text-center py-5 text-muted">
                     <i className="fas fa-spinner fa-spin me-2" /> Loading saved journeys from database...
                   </div>
-                ) : trips.length === 0 ? (
-                  <div className="text-center py-4 text-muted">
-                    <i className="fas fa-bookmark fa-2x mb-2 text-secondary opacity-50 d-block" />
-                    <h6 className="fw-bold text-dark">No Saved Trips Found</h6>
-                    <p className="small text-muted mb-0">
-                      Plan a journey in the Route Planner and click <strong>&ldquo;Save Trip&rdquo;</strong> to bookmark it!
+                ) : visibleTrips.length === 0 ? (
+                  <div className="saved-trips-empty">
+                    <div className="saved-trips-empty-icon">
+                      <i className={`fas ${trips.length > 0 || search ? 'fa-filter' : 'fa-route'}`} />
+                    </div>
+                    <h6 className="fw-bold mb-1">
+                      {trips.length > 0 || search ? 'No Matching Saved Trips' : 'No Saved Trips Yet'}
+                    </h6>
+                    <p className="small text-muted mb-3">
+                      {trips.length > 0 || search
+                        ? 'Try clearing your search or switching fuel filters.'
+                        : 'Plan a journey in the Route Planner and click Save Trip to bookmark it here.'}
                     </p>
+                    {(search || fuelFilter !== 'all') && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-primary"
+                        onClick={() => {
+                          setPage(1);
+                          setSearch('');
+                          setFuelFilter('all');
+                        }}
+                      >
+                        Reset Filters
+                      </button>
+                    )}
                   </div>
                 ) : (
-                  trips.map((trip) => (
-                    <div
-                      key={trip._id}
-                      className="p-3 border rounded-3 mb-2 bg-light d-flex justify-content-between align-items-center flex-wrap gap-2"
-                    >
-                      <div style={{ flex: '1 1 260px' }}>
-                        <h6 className="fw-bold mb-1 text-primary">
-                          <i className="fas fa-map-marker-alt me-1" /> {trip.title}
-                        </h6>
-                        <small className="text-muted d-block">
-                          {(trip.stops?.length || 0) + 2} places &bull; {Number(trip.distanceKm).toFixed(1)} km &bull;{' '}
-                          {trip.includeTolls && trip.estimatedTollCost > 0 ? (
-                            <>
-                              ₹{Number(trip.trueTripCost || trip.totalCost).toFixed(2)}{' '}
-                              <span className="text-muted">
-                                (Fuel ₹{Number(trip.totalCost).toFixed(0)} + Toll ₹{Number(trip.estimatedTollCost).toFixed(0)})
+                  visibleTrips.map((trip) => {
+                    const fuelMeta = getFuelPillMeta(trip.fuelType);
+                    const durationText = formatDuration(trip.durationMinutes);
+                    const savedDate = formatSavedDate(trip.createdAt);
+                    const stopCount = trip.stops?.length || 0;
+                    const stopNames = (trip.stops || []).map((s) => s?.name).filter(Boolean);
+                    const hasTollIncluded = Boolean(trip.includeTolls && trip.estimatedTollCost > 0);
+                    const primaryCost = hasTollIncluded
+                      ? Number(trip.trueTripCost || trip.totalCost)
+                      : Number(trip.totalCost);
+
+                    return (
+                      <div key={trip._id} className="saved-trip-card">
+                        <div className="saved-trip-top">
+                          <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+                            <div className="saved-trip-title-row">
+                              <h6 className="saved-trip-title">
+                                <i className="fas fa-map-marker-alt saved-trip-route-dot" />
+                                <span>{trip.title}</span>
+                              </h6>
+                              <span className={`st-pill ${fuelMeta.className}`}>
+                                <i className={`fas ${fuelMeta.icon}`} />
+                                {fuelMeta.label}
                               </span>
-                            </>
-                          ) : (
-                            <>₹{Number(trip.totalCost).toFixed(2)}</>
-                          )}{' '}
-                          &bull;{' '}
-                          <span className="badge bg-secondary-subtle text-dark border text-uppercase">
-                            {trip.fuelType || 'CNG'}
-                          </span>
-                          {trip.routeSummary?.routeLabel && (
-                            <span className="badge bg-info-subtle text-dark border ms-1">
-                              {trip.routeSummary.routeLabel} ({trip.routeSummary.highwayPercent || 0}% Hwy &bull; Q{trip.routeSummary.roadQualityScore || 0})
-                            </span>
-                          )}
-                          {!trip.includeTolls && trip.estimatedTollCost > 0 && (
-                            <span className="badge bg-warning-subtle text-dark border ms-1">
-                              Est. Toll ₹{trip.estimatedTollCost}
-                            </span>
-                          )}
-                          {trip.attachment && (
-                            <span className="badge bg-success-subtle text-success border ms-1">
-                              <i className="fas fa-paperclip me-1" /> Receipt
-                            </span>
-                          )}
-                        </small>
+                            </div>
+
+                            <div className="saved-trip-stops-line">
+                              <span>
+                                <i className="fas fa-location-arrow me-1" />
+                                {stopCount + 2} places
+                                {stopNames.length > 0 ? ` (via ${stopNames.join(', ')})` : ''}
+                              </span>
+                              {savedDate && (
+                                <span>
+                                  <i className="far fa-calendar-alt me-1" />
+                                  Saved {savedDate}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="saved-trip-actions">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary saved-trip-load-btn"
+                              onClick={() => {
+                                onClose();
+                                onLoadTrip(trip);
+                              }}
+                            >
+                              <i className="fas fa-external-link-alt" />
+                              <span>Load</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-secondary saved-trip-icon-btn"
+                              title="Edit title or notes"
+                              aria-label="Edit trip"
+                              onClick={() => {
+                                setEditingTrip(trip);
+                                setEditTitle(trip.title || '');
+                                setEditNotes(trip.notes || '');
+                              }}
+                            >
+                              <i className="fas fa-edit" />
+                            </button>
+                            <label
+                              className="btn btn-sm btn-outline-primary saved-trip-icon-btn mb-0"
+                              title={uploadingId === trip._id ? 'Uploading receipt...' : 'Upload Receipt'}
+                              aria-label="Upload receipt"
+                            >
+                              <i className={`fas ${uploadingId === trip._id ? 'fa-spinner fa-spin' : 'fa-upload'}`} />
+                              <input
+                                type="file"
+                                accept=".jpg,.jpeg,.png,.webp,.pdf"
+                                hidden
+                                disabled={uploadingId === trip._id}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (file) handleUploadReceipt(trip._id, file);
+                                }}
+                              />
+                            </label>
+                            {trip.attachment && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-success saved-trip-icon-btn"
+                                title="View Private Receipt"
+                                aria-label="View private receipt"
+                                onClick={() => handleViewReceipt(trip)}
+                              >
+                                <i className="fas fa-eye" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger saved-trip-icon-btn"
+                              title="Delete Trip"
+                              aria-label="Delete trip"
+                              onClick={() =>
+                                setConfirmDeleteId((prev) => (prev === trip._id ? null : trip._id))
+                              }
+                            >
+                              <i className="fas fa-trash" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="saved-trip-metrics">
+                          <div className="saved-trip-stat">
+                            <div className="saved-trip-stat-label">Distance &amp; Time</div>
+                            <div className="saved-trip-stat-value">
+                              {Number(trip.distanceKm).toFixed(1)} km
+                            </div>
+                            <div className="saved-trip-stat-sub">
+                              {durationText ? `Est. ${durationText}` : 'Road distance'}
+                            </div>
+                          </div>
+
+                          <div className="saved-trip-stat">
+                            <div className="saved-trip-stat-label">
+                              {hasTollIncluded ? 'Fuel + Toll Cost' : 'Estimated Fuel Cost'}
+                            </div>
+                            <div className="saved-trip-stat-value text-success">
+                              ₹{primaryCost.toFixed(2)}
+                            </div>
+                            <div className="saved-trip-stat-sub">
+                              {hasTollIncluded
+                                ? `Fuel ₹${Number(trip.totalCost).toFixed(0)} + Toll ₹${Number(trip.estimatedTollCost).toFixed(0)}`
+                                : trip.fuelEfficiency
+                                ? `${trip.fuelEfficiency} km/unit @ ₹${trip.fuelPrice}`
+                                : 'Saved estimate'}
+                            </div>
+                          </div>
+
+                          <div className="saved-trip-stat">
+                            <div className="saved-trip-stat-label">Route &amp; Rates</div>
+                            <div className="saved-trip-stat-value" style={{ fontSize: '12.5px' }}>
+                              {trip.routeSummary?.routeLabel || 'Standard Route'}
+                            </div>
+                            <div className="saved-trip-stat-sub">
+                              {trip.routeSummary?.highwayPercent != null
+                                ? `${trip.routeSummary.highwayPercent}% Hwy • Q${trip.routeSummary.roadQualityScore || 0}`
+                                : trip.cityName || 'Reference rates'}
+                            </div>
+                          </div>
+                        </div>
+
+                        {(trip.routeSummary?.routeLabel ||
+                          (!trip.includeTolls && trip.estimatedTollCost > 0) ||
+                          trip.cityName ||
+                          trip.attachment) && (
+                          <div className="saved-trip-pills">
+                            {trip.routeSummary?.routeLabel && (
+                              <span className="st-pill st-pill-corridor">
+                                <i className="fas fa-road" />
+                                {trip.routeSummary.routeLabel} ({trip.routeSummary.highwayPercent || 0}% Hwy &bull; Q
+                                {trip.routeSummary.roadQualityScore || 0})
+                              </span>
+                            )}
+                            {!trip.includeTolls && trip.estimatedTollCost > 0 && (
+                              <span className="st-pill st-pill-toll">
+                                <i className="fas fa-ticket-alt" />
+                                Est. Toll ₹{Math.round(Number(trip.estimatedTollCost))}
+                              </span>
+                            )}
+                            {trip.cityName && (
+                              <span className="st-pill st-pill-city">
+                                <i className="fas fa-city" />
+                                {trip.cityName}
+                              </span>
+                            )}
+                            {trip.attachment && (
+                              <button
+                                type="button"
+                                className="st-pill st-pill-receipt"
+                                onClick={() => handleViewReceipt(trip)}
+                              >
+                                <i className="fas fa-paperclip" />
+                                Receipt Attached
+                              </button>
+                            )}
+                          </div>
+                        )}
+
                         {trip.notes && (
-                          <div className="small text-muted mt-1">
+                          <div className="saved-trip-notes">
                             <strong>Notes:</strong> {trip.notes}
                           </div>
                         )}
-                      </div>
 
-                      <div className="d-flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          onClick={() => {
-                            onClose();
-                            onLoadTrip(trip);
-                          }}
-                        >
-                          <i className="fas fa-external-link-alt me-1" /> Load
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-secondary"
-                          onClick={() => {
-                            setEditingTrip(trip);
-                            setEditTitle(trip.title || '');
-                            setEditNotes(trip.notes || '');
-                          }}
-                        >
-                          <i className="fas fa-edit" />
-                        </button>
-                        <label className="btn btn-sm btn-outline-primary mb-0" title="Upload Receipt">
-                          <i className="fas fa-upload" />
-                          <input
-                            type="file"
-                            accept=".jpg,.jpeg,.png,.webp,.pdf"
-                            hidden
-                            disabled={uploadingId === trip._id}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              if (file) handleUploadReceipt(trip._id, file);
-                            }}
-                          />
-                        </label>
-                        {trip.attachment && (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-success"
-                            title="View Private Receipt"
-                            onClick={() => handleViewReceipt(trip)}
-                          >
-                            <i className="fas fa-eye" />
-                          </button>
+                        {confirmDeleteId === trip._id && (
+                          <div className="saved-trip-confirm-bar">
+                            <span>
+                              <i className="fas fa-exclamation-triangle text-danger me-2" />
+                              Permanently delete <strong>{trip.title}</strong>?
+                            </span>
+                            <div className="d-flex gap-2">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary"
+                                disabled={deletingId === trip._id}
+                                onClick={() => setConfirmDeleteId(null)}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger"
+                                disabled={deletingId === trip._id}
+                                onClick={() => handleConfirmDelete(trip)}
+                              >
+                                {deletingId === trip._id ? 'Deleting...' : 'Confirm Delete'}
+                              </button>
+                            </div>
+                          </div>
                         )}
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-danger"
-                          onClick={() => handleDelete(trip)}
-                        >
-                          <i className="fas fa-trash" />
-                        </button>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
 
                 {pages > 1 && (
@@ -299,7 +554,9 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
                     >
                       Previous
                     </button>
-                    <span className="small font-monospace">Page {page} of {pages}</span>
+                    <span className="small font-monospace">
+                      Page {page} of {pages}
+                    </span>
                     <button
                       type="button"
                       className="btn btn-sm btn-outline-secondary"
@@ -318,19 +575,22 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
 
       {editingTrip && (
         <div
-          className="modal d-block"
+          className="modal d-block saved-trips-backdrop"
           tabIndex="-1"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.5)', zIndex: 1090 }}
+          style={{ zIndex: 1090 }}
           onClick={() => setEditingTrip(null)}
         >
-          <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-dialog-centered saved-trips-dialog" onClick={(e) => e.stopPropagation()}>
             <form className="modal-content" onSubmit={handleSaveEdit}>
               <div className="modal-header">
-                <h6 className="modal-title fw-bold">Edit Trip</h6>
-                <button type="button" className="btn-close" onClick={() => setEditingTrip(null)} />
+                <h6 className="modal-title fw-bold">
+                  <i className="fas fa-edit text-primary me-2" />
+                  Edit Trip
+                </h6>
+                <button type="button" className="btn-close" aria-label="Close" onClick={() => setEditingTrip(null)} />
               </div>
               <div className="modal-body">
-                <div className="mb-2">
+                <div className="mb-3">
                   <label className="form-label small fw-semibold">Title</label>
                   <input
                     type="text"
@@ -347,6 +607,7 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
                     className="form-control form-control-sm"
                     rows="3"
                     maxLength={500}
+                    placeholder="Add trip remarks, toll notes, or fuel station reminders..."
                     value={editNotes}
                     onChange={(e) => setEditNotes(e.target.value)}
                   />
@@ -357,7 +618,7 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-sm btn-primary" disabled={savingEdit}>
-                  {savingEdit ? 'Saving...' : 'Save'}
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
@@ -367,23 +628,26 @@ export default function SavedTripsSection({ open, onClose, refreshKey, onCountCh
 
       {receiptPreview && (
         <div
-          className="modal d-block"
+          className="modal d-block saved-trips-backdrop"
           tabIndex="-1"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)', zIndex: 1095 }}
+          style={{ zIndex: 1095 }}
           onClick={closeReceiptPreview}
         >
-          <div className="modal-dialog modal-lg modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-lg modal-dialog-centered saved-trips-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content">
               <div className="modal-header">
-                <h6 className="modal-title fw-bold">Private Receipt: {receiptPreview.title}</h6>
-                <button type="button" className="btn-close" onClick={closeReceiptPreview} />
+                <h6 className="modal-title fw-bold">
+                  <i className="fas fa-receipt text-success me-2" />
+                  Private Receipt: {receiptPreview.title}
+                </h6>
+                <button type="button" className="btn-close" aria-label="Close" onClick={closeReceiptPreview} />
               </div>
               <div className="modal-body text-center">
                 {receiptPreview.contentType.includes('pdf') ? (
                   <iframe
                     src={receiptPreview.blobUrl}
                     title={receiptPreview.title}
-                    style={{ width: '100%', height: 460, border: 'none' }}
+                    style={{ width: '100%', height: 460, border: 'none', borderRadius: 8 }}
                   />
                 ) : (
                   <img
