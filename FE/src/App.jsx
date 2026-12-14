@@ -152,7 +152,7 @@ function RouteWiseShell() {
           onTripSaved={() => setSavedRefreshKey((k) => k + 1)}
         />
 
-        <FuelSimulator onNavigate={navigateToSection} />
+        <FuelSimulator onNavigate={navigateToSection} fuelRates={fuelRates} />
 
         <FuelRatesSection fuelRates={fuelRates} onApplyCityRate={handleApplyCityRate} />
 
