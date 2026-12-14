@@ -366,9 +366,10 @@ async function runTests() {
         const secHeadersRes = await request(app).get('/api/health');
         assert(
             secHeadersRes.headers['x-content-type-options'] === 'nosniff' &&
+            secHeadersRes.headers['referrer-policy'] === 'strict-origin-when-cross-origin' &&
             Boolean(secHeadersRes.headers['content-security-policy']) &&
             secHeadersRes.headers['x-powered-by'] === undefined,
-            'Helmet sets X-Content-Type-Options & CSP headers and hides X-Powered-By'
+            'Helmet sets X-Content-Type-Options, Referrer-Policy & CSP headers and hides X-Powered-By'
         );
 
         // B1: Strict CORS

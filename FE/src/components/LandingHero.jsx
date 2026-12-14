@@ -22,8 +22,9 @@ export default function LandingHero({ totalCitiesCount, onLaunchPreset, onNaviga
       keyboard: false
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      subdomains: 'abcd',
+      maxZoom: 19
     }).addTo(map);
 
     L.polyline(HERO_ROUTE_COORDS, {

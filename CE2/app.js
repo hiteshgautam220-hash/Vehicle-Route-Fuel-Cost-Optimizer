@@ -27,16 +27,23 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// 1. Security Headers (Helmet + strict CSP for locally bundled Vite React + OSM tiles)
+// 1. Security Headers (Helmet + strict CSP + Referrer-Policy so map tiles receive origin Referer)
 app.use(helmet({
     crossOriginEmbedderPolicy: false,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     contentSecurityPolicy: {
         directives: {
             defaultSrc: ["'self'"],
             scriptSrc: ["'self'"],
             styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
             fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
-            imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org'],
+            imgSrc: [
+                "'self'",
+                'data:',
+                'blob:',
+                'https://*.basemaps.cartocdn.com',
+                'https://*.tile.openstreetmap.org'
+            ],
             connectSrc: [
                 "'self'",
                 'https://router.project-osrm.org',
